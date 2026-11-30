@@ -20,6 +20,7 @@ https://cfw20.github.io/capital-quest/
 - Spend coins and gems in **Shop & upgrades**. There are help items and bundles, ranked upgrades, themes, mascots, auras, card and map styles, titles, celebrations, and sound packs.
 - Beat a world’s boss to open a chest with bonus coins, gems, and an unlock.
 - **Free practice** is the old sandbox if you just want to revise a pack or region.
+- **Revision Run** is a separate 30-question test practice: five rounds of six, each harder (no clock, then 20s, 14s, and 10s). You have 3 hearts. A miss comes back later in the same run, and the end screen reviews only what you got wrong. Close spellings count unless you turn on strict spelling. Its save is separate from the campaign.
 
 Close spellings still count, except on strict levels (unless you have bought Lucky Pencil). Famous cities that aren’t the capital get a gentle hint. Your progress is saved in the browser.
 

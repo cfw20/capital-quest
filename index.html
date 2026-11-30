@@ -155,6 +155,12 @@
     .slist details { background: #fff; border: 2px solid #eee4d4; border-radius: 14px; padding: 8px 12px; }
     .slist summary { cursor: pointer; font-weight: 800; }
     .progress-line { margin: 0 0 8px; color: var(--muted); font-weight: 700; text-align: center; }
+    .roundline { color: var(--cream); margin: 0 0 10px; font-weight: 800; text-align: center; line-height: 1.35; }
+    .rounds { margin: 0 0 14px; padding-left: 1.2rem; }
+    .rounds li { margin: 0 0 6px; font-weight: 700; }
+    button.mode { border-color: #e0b44a; background: #fff6dc; }
+    button.mode span { display: block; font-weight: 700; font-size: .82rem; color: var(--muted); }
+    button.soft.stack { text-align: left; line-height: 1.35; }
     .footer-note { color: #c9e4de; font-size: .85rem; margin-top: auto; padding-top: 20px; text-align: center; }
     canvas#confetti { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; }
     @media (max-width: 520px) { .card { padding: 14px 12px; } .mapwrap { height: 150px; } .capname { font-size: 1.45rem; } }
@@ -182,6 +188,7 @@
       <div class="panel">
         <div class="btnrow">
           <button class="primary" id="continueBtn" type="button">Continue</button>
+          <button class="soft mode" id="rogueBtn" type="button">Revision Run<span>30 questions that get harder</span></button>
           <button class="soft" id="levelsBtn" type="button">Choose a level</button>
           <button class="soft" id="shopBtn" type="button">Shop & upgrades</button>
           <button class="soft" id="practiceBtn" type="button">Free practice</button>
@@ -230,7 +237,45 @@
       </div>
     </section>
 
+    <section class="screen" id="rogue">
+      <h1>Revision Run</h1>
+      <p class="lede">Thirty capitals, five rounds, each one harder. You have 3 hearts. Miss one and it comes back later. At the end you only review the ones you got wrong.</p>
+      <div class="panel">
+        <ol class="rounds">
+          <li>Warm-up — no clock, 2 tries, mostly school capitals</li>
+          <li>Mix-up — no clock, 2 tries, harder capitals mixed in</li>
+          <li>On the clock — 20 seconds, 2 tries</li>
+          <li>Short clock — 14 seconds, 1 try</li>
+          <li>Final test — 10 seconds, 1 try, ones you have not locked in</li>
+        </ol>
+        <p class="label">Spelling</p>
+        <div class="chips">
+          <button class="chip" id="rogueClose" type="button" aria-pressed="true">Close spellings count</button>
+          <button class="chip" id="rogueStrict" type="button" aria-pressed="false">Strict spelling</button>
+        </div>
+        <p class="progress-line" id="rogueBlurb"></p>
+        <div class="btnrow">
+          <button class="primary" id="rogueStart" type="button">Start the 30</button>
+          <button class="soft" id="rogueBack" type="button">Back</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="screen" id="roguePick">
+      <h1 id="roguePickTitle">Next round</h1>
+      <p class="lede" id="roguePickLede"></p>
+      <div class="panel">
+        <p class="label">Pick one boost for the next round</p>
+        <div class="btnrow">
+          <button class="soft stack" id="pickTime" type="button"></button>
+          <button class="soft stack" id="pickHeart" type="button"></button>
+          <button class="soft stack" id="pickLetter" type="button"></button>
+        </div>
+      </div>
+    </section>
+
     <section class="screen" id="game">
+      <p class="roundline hide" id="roundLine" aria-live="polite"></p>
       <div class="stats">
         <div class="stat"><b id="score">0</b><span>Score</span></div>
         <div class="stat"><b id="streak">0</b><span>Streak</span></div>
@@ -317,7 +362,7 @@
       </div>
     </section>
 
-    <p class="footer-note">Close spellings still count, unless a level says otherwise. Famous cities that aren’t the capital get a gentle hint.</p>
+    <p class="footer-note">Close spellings still count, unless a level says otherwise or Revision Run is set to strict spelling. Famous cities that aren’t the capital get a gentle hint.</p>
   </div>
   <script src="data.js"></script>
   <script src="levels.js"></script>
@@ -345,10 +390,23 @@
       {id:"Asia", label:"Asia"}, {id:"Europe", label:"Europe"}, {id:"Oceania", label:"Oceania"},
     ];
     const COUNTS = [10, 20, "All"];
+    const ROGUE_KEY = "cq-rogue-v1";
+    const ROGUE_HEARTS = 3;
+    const ROGUE_HEART_CAP = 5;
+    const ROGUE_PER_ROUND = 6;
+    const ROGUE_TIME_BONUS = 8;
+    const ROGUE_ROUNDS = [
+      { name:"Warm-up", blurb:"No clock and two tries. Mostly school capitals.", tries:2, timer:null },
+      { name:"Mix-up", blurb:"No clock and two tries, with more hard capitals mixed in.", tries:2, timer:null },
+      { name:"On the clock", blurb:"20 seconds on the clock and two tries.", tries:2, timer:20 },
+      { name:"Short clock", blurb:"14 seconds and only one try.", tries:1, timer:14 },
+      { name:"Final test", blurb:"10 seconds, one try, and capitals you have not locked in.", tries:1, timer:10 },
+    ];
 
     const practice = { mode:"learn", pack:"starter", region:"all", count:10 };
+    const rogueSetup = { strict:false, ready:false };
     const state = {
-      campaign: false, world: null, level: null, levelIdx: 0,
+      campaign: false, rogue: null, world: null, level: null, levelIdx: 0,
       queue: [], i: 0, score: 0, streak: 0, tries: 0, hints: 0,
       phase: "study", missed: [], requeued: new Set(),
       firstTryOk: 0, usedHelp: false, coinsEarned: 0,
@@ -424,7 +482,7 @@
       document.body.setAttribute("data-theme", save.equipped.theme || "classic");
       $("muteBtn").textContent = state.muted ? "🔇" : "🔊";
     }
-    function showScreen(id) { ["home","worlds","shop","start","list","game","result","end"].forEach((s) => $(s).classList.toggle("on", s === id)); }
+    function showScreen(id) { ["home","worlds","shop","start","list","game","result","end","rogue","roguePick"].forEach((s) => $(s).classList.toggle("on", s === id)); }
 
     function renderHome() {
       const nxt = firstOpenUnstarred();
@@ -629,6 +687,7 @@
       return dp[m][n];
     }
     function typoAllow(ans) {
+      if (state.rogue && state.rogue.strict) return 0;
       const lucky = save.upgrades.lucky || 0;
       const strict = !!(state.level && state.level.strict);
       let allow = strict ? 0 : (ans.length>=10 ? 2 : ans.length>=6 ? 1 : 0);
@@ -675,7 +734,7 @@
     function startTimer(){
       stopTimer();
       if(!state.level || !state.level.timer || state.phase!=="recall") return;
-      const bonus = (save.upgrades.slow || 0) * 5;
+      const bonus = state.rogue ? 0 : (save.upgrades.slow || 0) * 5;
       state.timeMax = state.level.timer + bonus;
       state.timeLeft = state.timeMax;
       $("timerbar").classList.add("on"); $("timerbar").classList.remove("warn");
@@ -696,12 +755,12 @@
       $("quizWrap").classList.toggle("on", recall || phase==="practice");
       $("studyNextWrap").classList.toggle("on", study);
       $("nextWrap").classList.toggle("on", phase==="recap");
-      $("ask").textContent = phase==="practice" ? "Type the capital correctly to lock in the spelling." : ((save.upgrades.whisper) && current() ? "What’s the capital? It starts with “"+current().capital[0].toUpperCase()+"”." : "What’s the capital?");
+      $("ask").textContent = askPrompt(phase);
       $("guess").placeholder = phase==="practice" && current() ? "Type "+current().capital+"…" : "Type the capital…";
       const showHint = recall && (!state.level || state.level.hints);
       $("hintBtn").style.display = showHint ? "" : "none";
       $("skipBtn").style.display = recall && !state.campaign ? "" : (recall && state.level && !state.level.timer ? "" : "none");
-      if (state.campaign) $("skipBtn").style.display = "none";
+      if (state.campaign || state.rogue) $("skipBtn").style.display = "none";
       $("goBtn").textContent = phase==="practice" ? "Lock it in" : "Check";
       syncItems();
       if (recall || phase==="practice"){ $("guess").disabled=false; $("goBtn").disabled=false; $("guess").value=""; $("guess").focus(); }
@@ -732,15 +791,21 @@
       $("card").classList.remove("shake","glow","deal"); void $("card").offsetWidth; $("card").classList.add("deal");
       $("card").setAttribute("data-card", save.equipped.card||"plain");
       fillTeach(item);
-      $("nextBtn").textContent = state.i===state.queue.length-1 ? (state.campaign?"See results":"See results") : "Next";
-      const learn = state.campaign ? (state.level.kind==="learn") : (practice.mode==="learn");
+      if (state.rogue) {
+        const last = state.i >= state.queue.length - 1;
+        $("nextBtn").textContent = last ? "See results" : "Next";
+      } else {
+        $("nextBtn").textContent = state.i===state.queue.length-1 ? "See results" : "Next";
+      }
+      renderRogueStatus();
+      const learn = state.rogue ? false : (state.campaign ? (state.level.kind==="learn") : (practice.mode==="learn"));
       setPhase(learn ? "study" : "recall");
     }
     function startCampaign(w, idx){
       const lv=w.levels[idx]; const map=byCode();
       const items=lv.codes.map((c)=>map[c]).filter(Boolean);
       const order = lv.kind==="learn" ? items : shuffle(items);
-      state.campaign=true; state.world=w; state.level=lv; state.levelIdx=idx;
+      state.rogue=null; state.campaign=true; state.world=w; state.level=lv; state.levelIdx=idx;
       state.queue=order; state.i=0; state.score=0; state.streak=0;
       state.missed=[]; state.requeued=new Set(); state.firstTryOk=0; state.usedHelp=false; state.coinsEarned=0;
       state.flexTypo=0; state.coinMult=1; state.freePeeks=save.upgrades.freepeek||0;
@@ -750,7 +815,7 @@
       const source=list||shuffle(pool());
       const n=practice.count==="All"?source.length:Math.min(Number(practice.count),source.length);
       if(!n) return;
-      state.campaign=false; state.world=null; state.level=null;
+      state.rogue=null; state.campaign=false; state.world=null; state.level=null;
       state.queue=source.slice(0,n); state.i=0; state.score=0; state.streak=0;
       state.missed=[]; state.requeued=new Set();
       showScreen("game"); deal();
@@ -761,7 +826,9 @@
     function finishRecap(ok){ $("card").classList.toggle("glow",ok); $("bar").style.width=((state.i+1)/state.queue.length)*100+"%"; setPhase("recap"); $("nextBtn").focus(); }
     function onTimeout(){
       if(state.phase!=="recall") return;
-      const item=current(); state.streak=0; $("streak").textContent="0";
+      const item=current();
+      if (state.rogue) return rogueMiss(item, "(time)", null);
+      state.streak=0; $("streak").textContent="0";
       state.missed.push({item, guess:"(time)"}); markResult(item.code,false,false);
       $("feedback").className="feedback bad"; $("feedback").textContent="Time’s up. It’s "+item.capital+".";
       $("teachBlock").classList.remove("hide"); $("where").classList.remove("hide");
@@ -788,8 +855,9 @@
         return;
       }
       if(isCorrect(item,guess)){
-        const first=state.tries===0 && state.hints===0;
+        const first=state.tries===0 && state.hints===0 && !(state.rogue && state.rogue.letterHint);
         state.score+=1; state.streak+=1; if(first) state.firstTryOk+=1;
+        if (state.rogue) noteRogueCorrect(item, first);
         $("score").textContent=state.score; $("streak").textContent=state.streak;
         markResult(item.code,first,true);
         $("feedback").className="feedback ok"; $("feedback").textContent="Yes! "+item.capital+" is the capital.";
@@ -797,11 +865,12 @@
         finishRecap(true); return;
       }
       state.tries+=1; state.streak=0; $("streak").textContent="0"; sadly();
-      const maxTries=(state.level?state.level.tries:2)+(save.upgrades.safety||0);
+      const maxTries=(state.level?state.level.tries:2)+(state.rogue?0:(save.upgrades.safety||0));
       if(state.tries<maxTries){ $("feedback").className="feedback bad"; $("feedback").textContent="Not quite — have another go!"; $("guess").select(); return; }
       failQuestion(item,guess,null);
     }
     function failQuestion(item,guess,almost){
+      if (state.rogue) return rogueMiss(item, guess, almost);
       state.missed.push({item,guess}); markResult(item.code,false,false);
       $("feedback").className="feedback bad";
       $("feedback").textContent=(almost?almost+" ":"")+"It’s "+item.capital+"."+(state.campaign?"":" Type it once to remember the spelling.");
@@ -821,7 +890,7 @@
       $("feedback").className="feedback hint"; $("feedback").textContent=text; tone("hint");
     }
     function onSkip(){
-      if(state.phase!=="recall"||state.campaign) return;
+      if(state.phase!=="recall"||state.campaign||state.rogue) return;
       const item=current(); state.streak=0; $("streak").textContent="0";
       state.missed.push({item,guess:$("guess").value||"(skipped)"}); markResult(item.code,false,false);
       if(!state.requeued.has(item.code)){ state.requeued.add(item.code); const at=Math.min(state.i+3,state.queue.length); state.queue.splice(at,0,item); }
@@ -877,7 +946,11 @@
         tone("hint"); syncItems();
       }
     }
-    function next(){ if(state.i>=state.queue.length-1) return state.campaign?finishCampaign():finishPractice(); state.i+=1; deal(); }
+    function next(){
+      if (state.rogue) return afterRogueAdvance();
+      if(state.i>=state.queue.length-1) return state.campaign?finishCampaign():finishPractice();
+      state.i+=1; deal();
+    }
 
     function starCount(pct, firstRatio){
       const pass = state.level.passPct ?? state.world.passPct ?? 0.6;
@@ -937,6 +1010,7 @@
     }
     function finishPractice(){
       stopTimer(); showScreen("end");
+      $("againBtn").textContent = "Practice again";
       const n=state.queue.length,s=state.score,pct=n?s/n:0;
       $("endScore").textContent=s+"/"+n;
       $("endTitle").textContent=pct===1?"Perfect atlas!":pct>=.8?"Capital star!":pct>=.5?"Nice work!":"Good start!";
@@ -1018,6 +1092,431 @@
     }
     (function tick(){ ctx.clearRect(0,0,cvs.width,cvs.height); bits=bits.filter((b)=>b.life>0); bits.forEach((b)=>{ b.vy+=b.g; b.x+=b.vx; b.y+=b.vy; b.r+=b.vr; b.life-=1; ctx.save(); ctx.translate(b.x,b.y); ctx.rotate(b.r); ctx.globalAlpha=Math.max(0,b.life/60); ctx.fillStyle=b.c; ctx.fillRect(-b.w/2,-b.h/2,b.w,b.h); ctx.restore(); }); requestAnimationFrame(tick); })();
 
+    function askPrompt(phase) {
+      if (phase==="practice") return "Type the capital correctly to lock in the spelling.";
+      const item = current();
+      if (!item) return "What’s the capital?";
+      const letter = !!(state.rogue && state.rogue.letterHint);
+      const whisper = !!(!state.rogue && save.upgrades.whisper);
+      const again = !!(state.rogue && state.rogue.reviews && state.rogue.reviews.has(item.code));
+      const lead = again ? "Back again. " : "";
+      if (letter || whisper) return lead + "What’s the capital? It starts with “" + item.capital[0].toUpperCase() + "”.";
+      return lead + "What’s the capital?";
+    }
+    function loadRogue() {
+      const d = { missWeights:{}, runs:[], strict:false };
+      try {
+        const raw = JSON.parse(localStorage.getItem(ROGUE_KEY) || "{}");
+        if (!raw || typeof raw !== "object") return d;
+        d.strict = !!raw.strict;
+        if (raw.missWeights && typeof raw.missWeights === "object") {
+          Object.entries(raw.missWeights).forEach(([k,v]) => {
+            const n = Number(v);
+            if (k && n > 0) d.missWeights[k] = Math.min(6, n);
+          });
+        }
+        if (Array.isArray(raw.runs)) d.runs = raw.runs.slice(-12);
+      } catch { return d; }
+      return d;
+    }
+    function saveRogue(data) {
+      localStorage.setItem(ROGUE_KEY, JSON.stringify({
+        missWeights: data.missWeights || {},
+        runs: (data.runs || []).slice(-12),
+        strict: !!data.strict,
+      }));
+    }
+    function weightedPick(list, weightFn) {
+      let total = 0;
+      const weights = list.map((c) => {
+        const v = Math.max(0, Number(weightFn(c)) || 0);
+        total += v;
+        return v;
+      });
+      if (!(total > 0)) return list[Math.floor(Math.random() * list.length)];
+      let r = Math.random() * total;
+      for (let i = 0; i < list.length; i++) {
+        r -= weights[i];
+        if (r <= 0) return list[i];
+      }
+      return list[list.length - 1];
+    }
+    function rogueWeight(c, round, missWeights) {
+      const mastered = isMastered(c.code);
+      const misses = (missWeights && missWeights[c.code]) || 0;
+      let w = 1;
+      if (round === 0) {
+        if (c.pack==="school") w = 8;
+        else if (c.pack==="starter" && !mastered) w = 2.2;
+        else if (c.pack==="starter") w = 0.05;
+        else w = 1.1;
+      } else if (round === 1) {
+        if (c.pack==="challenge") w = 6;
+        else if (c.pack==="school") w = 3.2;
+        else if (mastered) w = 0.12;
+        else w = 0.8;
+      } else if (round === 2) {
+        if (c.pack==="challenge") w = 5.5;
+        else if (c.pack==="school") w = 2.4;
+        else if (mastered) w = 0.1;
+        else w = 0.7;
+      } else if (round === 3) {
+        if (c.pack==="challenge") w = 6;
+        else if (c.pack==="school") w = 2;
+        else if (mastered) w = 0.08;
+        else w = 0.55;
+      } else if (mastered && c.pack==="starter") w = 0.04;
+      else if (mastered) w = 0.15;
+      else if (c.pack==="challenge") w = 5;
+      else if (c.pack==="school") w = 4.2;
+      else w = 1.6;
+      if (misses > 0) w *= 1 + misses * (round === 0 ? 0.35 : 1.6);
+      return w;
+    }
+    function reserveRogueMisses(missWeights) {
+      const plan = [[],[],[],[],[]];
+      const map = byCode();
+      const entries = Object.entries(missWeights || {})
+        .filter(([code, n]) => n > 0 && map[code])
+        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+      const slots = [4, 4, 4, 3, 2, 1];
+      entries.slice(0, 6).forEach(([code], i) => { plan[slots[i]].push(map[code]); });
+      return plan;
+    }
+    function buildRogueQueue(missWeights) {
+      const used = new Set();
+      const plan = reserveRogueMisses(missWeights);
+      // Hold recent misses for their target rounds so earlier rounds cannot take them first.
+      for (let r = 0; r < plan.length; r++) {
+        const kept = [];
+        plan[r].forEach((c) => {
+          if (!c || used.has(c.code)) return;
+          used.add(c.code);
+          kept.push(c);
+        });
+        plan[r] = kept;
+      }
+      const drawN = (pred, n, round) => {
+        const out = [];
+        let guard = 0;
+        while (out.length < n && guard < 400) {
+          guard += 1;
+          let avail = (window.CAPITALS || []).filter((c) => !used.has(c.code) && pred(c));
+          if (!avail.length) break;
+          const c = weightedPick(avail, (x) => rogueWeight(x, round, missWeights));
+          used.add(c.code);
+          out.push(c);
+        }
+        return out;
+      };
+      const rounds = [];
+      for (let r = 0; r < ROGUE_ROUNDS.length; r++) {
+        const bag = [];
+        plan[r].forEach((c) => bag.push(c));
+        const fill = (pred, n) => {
+          const room = ROGUE_PER_ROUND - bag.length;
+          if (room <= 0 || n <= 0) return;
+          bag.push(...drawN(pred, Math.min(n, room), r));
+        };
+        if (r === 0) {
+          fill((c) => c.pack==="school", 5);
+          fill((c) => c.pack==="starter" && !isMastered(c.code), 1);
+          fill((c) => c.pack==="school" || (c.pack==="starter" && !isMastered(c.code)), ROGUE_PER_ROUND);
+        } else if (r === 1) {
+          fill((c) => c.pack==="challenge", 3);
+          fill((c) => c.pack==="school", 3);
+        } else if (r === 2) {
+          fill((c) => c.pack==="challenge", 4);
+          fill((c) => c.pack==="school", 2);
+          fill((c) => !isMastered(c.code) || c.pack!=="starter", ROGUE_PER_ROUND);
+        } else if (r === 3) {
+          fill((c) => c.pack==="challenge", 5);
+          fill((c) => !isMastered(c.code), ROGUE_PER_ROUND);
+        } else {
+          fill((c) => !isMastered(c.code), ROGUE_PER_ROUND);
+          fill((c) => c.pack==="challenge" || c.pack==="school", ROGUE_PER_ROUND);
+        }
+        fill(() => true, ROGUE_PER_ROUND);
+        rounds.push(shuffle(bag));
+      }
+      return rounds.flat();
+    }
+    function renderRogueStatus() {
+      const line = $("roundLine");
+      if (!line) return;
+      if (!state.rogue) { line.classList.add("hide"); return; }
+      const r = Math.max(0, state.rogue.round | 0);
+      const base = ROGUE_ROUNDS[r] || ROGUE_ROUNDS[0];
+      const hearts = state.rogue.hearts > 0 ? "♥".repeat(state.rogue.hearts) : "no hearts";
+      const bits = ["Round " + (r + 1) + "/5", base.name, hearts];
+      if (state.level && state.level.timer) bits.push(state.level.timer + "s");
+      else bits.push("no clock");
+      if (state.rogue.timeBonus) bits.push("extra time");
+      const tries = state.level ? state.level.tries : base.tries;
+      bits.push(tries === 1 ? "1 try" : tries + " tries");
+      if (state.rogue.letterHint) bits.push("first letter on");
+      if (state.rogue.strict) bits.push("strict spelling");
+      line.textContent = bits.join(" · ");
+      line.classList.remove("hide");
+    }
+    function enterRogueRound(r) {
+      const base = ROGUE_ROUNDS[r];
+      let bonus = 0;
+      if (base.timer && state.rogue.pendingTime > 0) {
+        bonus = ROGUE_TIME_BONUS;
+        state.rogue.pendingTime -= 1;
+      }
+      state.rogue.timeBonus = bonus;
+      state.rogue.letterHint = !!state.rogue.pendingLetter;
+      state.rogue.pendingLetter = false;
+      state.rogue.round = r;
+      state.level = {
+        name: base.name,
+        tries: base.tries,
+        timer: base.timer ? base.timer + bonus : null,
+        hints: false,
+        strict: !!state.rogue.strict,
+        kind: base.timer ? "timed" : "quiz",
+      };
+    }
+    function placeRogueReview(item) {
+      const q = state.queue;
+      const here = state.i;
+      if (here >= q.length - 1) return false;
+      if (q.slice(here + 1).some((c) => c.code === item.code)) return false;
+      let best = -1;
+      let bestScore = -Infinity;
+      for (let i = here + 1; i < q.length; i++) {
+        const slotRound = Math.floor(i / ROGUE_PER_ROUND);
+        const curRound = Math.floor(here / ROGUE_PER_ROUND);
+        const isReview = state.rogue.reviews.has(q[i].code);
+        let score = i;
+        if (!isReview) score += 40;
+        if (slotRound > curRound) score += 30;
+        if (slotRound === ROGUE_ROUNDS.length - 1) score += 8;
+        if (slotRound === curRound && i < here + 3) score -= 15;
+        if (score > bestScore) { bestScore = score; best = i; }
+      }
+      if (best < 0) return false;
+      const displaced = q[best];
+      q[best] = item;
+      state.rogue.reviews.add(item.code);
+      if (displaced && state.rogue.reviews.has(displaced.code)) {
+        const still = q.some((c, idx) => idx > here && c.code === displaced.code);
+        if (!still) state.rogue.reviews.delete(displaced.code);
+      }
+      return true;
+    }
+    function noteRogueCorrect(item, clean) {
+      if (state.rogue.missedSet.has(item.code)) state.rogue.recovered.add(item.code);
+      else if (clean) state.rogue.clean.push(item.code);
+    }
+    function rogueMiss(item, guess, almost) {
+      state.streak = 0; $("streak").textContent = "0";
+      state.missed.push({ item, guess: guess || "" });
+      markResult(item.code, false, false);
+      state.rogue.missedSet.add(item.code);
+      state.rogue.recovered.delete(item.code);
+      state.rogue.hearts -= 1;
+      const runOver = state.rogue.hearts <= 0;
+      let comingBack = false;
+      if (!runOver) {
+        comingBack = state.queue.slice(state.i + 1).some((c) => c.code === item.code);
+        if (comingBack) state.rogue.reviews.add(item.code);
+        else comingBack = placeRogueReview(item);
+      }
+      let text = (almost ? almost + " " : "") + "It’s " + item.capital + ".";
+      if (runOver) text += " Out of hearts. Next is what to revise.";
+      else if (comingBack) text += " It will come back later in this run. " + state.rogue.hearts + (state.rogue.hearts === 1 ? " heart" : " hearts") + " left.";
+      else text += " Revise it at the end. " + state.rogue.hearts + (state.rogue.hearts === 1 ? " heart" : " hearts") + " left.";
+      $("feedback").className = "feedback bad";
+      $("feedback").textContent = text;
+      $("teachBlock").classList.remove("hide");
+      $("where").classList.remove("hide");
+      const last = state.i >= state.queue.length - 1;
+      $("nextBtn").textContent = (runOver || last) ? "See results" : "Next";
+      renderRogueStatus();
+      finishRecap(false);
+      sadly();
+    }
+    function afterRogueAdvance() {
+      const finished = state.i >= state.queue.length - 1;
+      if (finished) return finishRogue(state.rogue.hearts <= 0 ? "hearts" : "clear");
+      if (state.rogue.hearts <= 0) return finishRogue("hearts");
+      const nextIndex = state.i + 1;
+      if (nextIndex % ROGUE_PER_ROUND === 0) return openRoguePick(nextIndex / ROGUE_PER_ROUND);
+      state.i = nextIndex;
+      deal();
+    }
+    function timePickLabel(round) {
+      const base = ROGUE_ROUNDS[round];
+      const saved = state.rogue.pendingTime > 0;
+      if (!base.timer) return saved
+        ? "⏱️ Extra time — save another +8s for a clock round"
+        : "⏱️ Extra time — save +8 seconds for the next clock round";
+      if (!saved) return "⏱️ Extra time — +8 seconds on the " + base.timer + "s clock";
+      return "⏱️ Extra time — this clock is already boosted. Save another +8s for later";
+    }
+    function openRoguePick(round) {
+      stopTimer();
+      state.rogue.pickRound = round;
+      const base = ROGUE_ROUNDS[round];
+      $("roguePickTitle").textContent = "Round " + (round + 1) + " of 5";
+      $("roguePickLede").textContent = base.name + ". " + base.blurb + " Score so far: " + state.score + ". Hearts: " + (state.rogue.hearts > 0 ? "♥".repeat(state.rogue.hearts) : "none") + ".";
+      $("pickTime").textContent = timePickLabel(round);
+      const full = state.rogue.hearts >= ROGUE_HEART_CAP;
+      $("pickHeart").disabled = full;
+      $("pickHeart").textContent = full
+        ? "❤️ Hearts are full (" + state.rogue.hearts + ")"
+        : "❤️ Extra heart — you can miss one more time";
+      $("pickLetter").textContent = "🔤 First letter — show the first letter on every question this round";
+      showScreen("roguePick");
+    }
+    function chooseRoguePick(kind) {
+      if (!state.rogue || state.rogue.pickRound == null) return;
+      const round = state.rogue.pickRound;
+      state.rogue.pickRound = null;
+      if (kind==="heart" && state.rogue.hearts < ROGUE_HEART_CAP) state.rogue.hearts += 1;
+      else if (kind==="time") state.rogue.pendingTime += 1;
+      else if (kind==="letter") state.rogue.pendingLetter = true;
+      state.i = round * ROGUE_PER_ROUND;
+      enterRogueRound(round);
+      showScreen("game");
+      deal();
+    }
+    function startRogueRun(strict) {
+      const queue = buildRogueQueue(loadRogue().missWeights || {});
+      state.rogue = {
+        strict: !!strict,
+        hearts: ROGUE_HEARTS,
+        round: -1,
+        pendingTime: 0,
+        pendingLetter: false,
+        letterHint: false,
+        timeBonus: 0,
+        pickRound: null,
+        reviews: new Set(),
+        missedSet: new Set(),
+        recovered: new Set(),
+        clean: [],
+      };
+      state.campaign = false;
+      state.world = null;
+      state.queue = queue;
+      state.i = 0;
+      state.score = 0;
+      state.streak = 0;
+      state.missed = [];
+      state.requeued = new Set();
+      state.firstTryOk = 0;
+      state.usedHelp = false;
+      state.flexTypo = 0;
+      enterRogueRound(0);
+      showScreen("game");
+      deal();
+    }
+    function finishRogue(reason) {
+      stopTimer();
+      const data = loadRogue();
+      const asked = state.i + 1;
+      const seen = new Set();
+      state.missed.forEach(({ item }) => {
+        if (seen.has(item.code)) return;
+        seen.add(item.code);
+        const recovered = state.rogue.recovered.has(item.code);
+        data.missWeights[item.code] = Math.min(6, (data.missWeights[item.code] || 0) + (recovered ? 1 : 2));
+      });
+      (state.rogue.clean || []).forEach((code) => {
+        if (seen.has(code) || !data.missWeights[code]) return;
+        data.missWeights[code] -= 1;
+        if (data.missWeights[code] <= 0) delete data.missWeights[code];
+      });
+      data.runs = data.runs || [];
+      data.runs.push({
+        at: Date.now(),
+        score: state.score,
+        asked,
+        of: state.queue.length,
+        hearts: state.rogue.hearts,
+        reason,
+        strict: !!state.rogue.strict,
+        missed: Array.from(seen),
+      });
+      data.strict = !!state.rogue.strict;
+      saveRogue(data);
+      showScreen("end");
+      const perfect = reason==="clear" && state.score === asked && asked === state.queue.length;
+      $("endFlag").textContent = perfect ? "🏆" : (reason==="hearts" ? "💔" : "📘");
+      $("endTitle").textContent = perfect ? "Perfect run!" : (reason==="hearts" ? "Out of hearts" : "Run complete");
+      $("endScore").textContent = state.score + "/" + asked;
+      const bits = [];
+      if (reason==="hearts" && asked < state.queue.length) bits.push("Stopped at question " + asked + " of " + state.queue.length + ". The score is how many you got right.");
+      else if (perfect) bits.push("Every capital was right.");
+      else if (reason==="hearts") bits.push("The last miss used your last heart. These are the ones to revise before the test.");
+      else bits.push("Hearts left: " + (state.rogue.hearts > 0 ? "♥".repeat(state.rogue.hearts) : "none") + ". These are the ones to revise before the test.");
+      $("endMsg").textContent = bits.join(" ");
+      $("againBtn").textContent = "Another Revision Run";
+      $("reviewBtn").style.display = "none";
+      const box = $("missed");
+      box.innerHTML = "";
+      if (seen.size) {
+        const h = document.createElement("p");
+        h.style.fontWeight = "800";
+        h.textContent = perfect ? "" : "Got wrong this run:";
+        if (!perfect) box.appendChild(h);
+        const lastGuess = new Map();
+        state.missed.forEach(({ item, guess }) => { lastGuess.set(item.code, { item, guess }); });
+        lastGuess.forEach(({ item, guess }) => {
+          const d = document.createElement("details");
+          const sum = document.createElement("summary");
+          sum.textContent = item.flag + " " + item.name + " — " + item.capital;
+          const p = document.createElement("div");
+          const you = document.createElement("div");
+          if (guess==="(time)") you.textContent = "The clock ran out.";
+          else if (guess) you.textContent = "You tried: " + guess;
+          else you.textContent = "Not this time.";
+          const back = document.createElement("div");
+          back.style.marginTop = "6px";
+          back.textContent = state.rogue.recovered.has(item.code)
+            ? "It came back later and you got it. It will still show up more next run."
+            : "This one will show up more on the next Revision Run.";
+          const hook = document.createElement("div");
+          hook.style.marginTop = "6px";
+          hook.textContent = "💡 " + item.hook;
+          p.append(you, back, hook);
+          d.append(sum, p);
+          box.appendChild(d);
+        });
+      }
+      if (perfect || (asked && state.score / asked >= 0.8 && reason==="clear")) burst();
+    }
+    function renderRogueHome() {
+      const data = loadRogue();
+      if (!rogueSetup.ready) {
+        rogueSetup.strict = !!data.strict;
+        rogueSetup.ready = true;
+      }
+      $("rogueClose").setAttribute("aria-pressed", String(!rogueSetup.strict));
+      $("rogueStrict").setAttribute("aria-pressed", String(!!rogueSetup.strict));
+      const last = (data.runs || [])[data.runs.length - 1];
+      const nMiss = Object.keys(data.missWeights || {}).length;
+      const bits = [];
+      if (last) bits.push("Last run: " + last.score + "/" + last.asked + (last.reason==="hearts" ? ", out of hearts" : "") + ".");
+      if (nMiss) bits.push(nMiss + (nMiss===1 ? " capital weighs" : " capitals weigh") + " extra this time.");
+      bits.push(rogueSetup.strict
+        ? "Strict spelling is on, so typos will not count."
+        : "Close spellings count, the same as the rest of the game.");
+      $("rogueBlurb").textContent = bits.join(" ");
+    }
+    function setRogueStrict(on) {
+      rogueSetup.strict = !!on;
+      rogueSetup.ready = true;
+      const data = loadRogue();
+      data.strict = !!on;
+      saveRogue(data);
+      renderRogueHome();
+    }
+
     $("form").addEventListener("submit", onCheck);
     $("hintBtn").addEventListener("click", onHint);
     $("skipBtn").addEventListener("click", onSkip);
@@ -1040,8 +1539,28 @@
     $("practiceBtn").addEventListener("click", ()=>{ renderChips(); showBest(); showScreen("start"); });
     $("practiceBack").addEventListener("click", ()=>{ renderHome(); showScreen("home"); });
     $("playBtn").addEventListener("click", ()=>startPractice());
-    $("againBtn").addEventListener("click", ()=>startPractice());
-    $("homeBtn").addEventListener("click", ()=>{ renderHome(); showScreen("home"); });
+    $("againBtn").addEventListener("click", ()=>{
+      if (state.rogue) startRogueRun(!!state.rogue.strict);
+      else startPractice();
+    });
+    $("homeBtn").addEventListener("click", ()=>{
+      state.rogue=null; state.level=null; state.campaign=false;
+      $("roundLine").classList.add("hide");
+      renderHome(); showScreen("home");
+    });
+    $("rogueBtn").addEventListener("click", ()=>{ renderRogueHome(); showScreen("rogue"); });
+    $("rogueBack").addEventListener("click", ()=>{ renderHome(); showScreen("home"); });
+    $("rogueClose").addEventListener("click", ()=>setRogueStrict(false));
+    $("rogueStrict").addEventListener("click", ()=>setRogueStrict(true));
+    $("rogueStart").addEventListener("click", ()=>{
+      const data = loadRogue();
+      data.strict = !!rogueSetup.strict;
+      saveRogue(data);
+      startRogueRun(!!rogueSetup.strict);
+    });
+    $("pickTime").addEventListener("click", ()=>chooseRoguePick("time"));
+    $("pickHeart").addEventListener("click", ()=>chooseRoguePick("heart"));
+    $("pickLetter").addEventListener("click", ()=>chooseRoguePick("letter"));
     $("listBtn").addEventListener("click", ()=>{ showScreen("list"); $("listSearch").value=""; renderList(); $("listSearch").focus(); });
     $("listBackBtn").addEventListener("click", ()=>{ showScreen("start"); showBest(); });
     $("listPlayBtn").addEventListener("click", ()=>startPractice());
@@ -1059,6 +1578,7 @@
     if(!window.CAPITALS||!window.CAPITALS.length||!window.CAMPAIGN){
       $("rankLine").textContent="Couldn’t load the game files. Keep index.html, data.js, and levels.js in the same folder.";
       $("continueBtn").disabled=true;
+      $("rogueBtn").disabled=true;
     } else { renderChips(); renderHome(); refreshHud(); }
   </script>
 </body>
