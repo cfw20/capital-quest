@@ -427,7 +427,7 @@
 
     <section class="screen" id="admin">
       <h1>Admin</h1>
-      <p class="lede">A parent page for this computer. The PIN only hides this panel from a child on the same browser. It is not a real password, and this public site has no accounts.</p>
+      <p class="lede">A parent page for this computer. Signing in only hides this panel from a child on the same browser. It is not real security: this public site has no accounts.</p>
       <div class="panel" id="adminGate"></div>
       <div class="panel hide" id="adminPanel"></div>
       <div class="btnrow" style="margin-top:12px">
@@ -1613,103 +1613,20 @@
     }
 
     const BOARD_KEY = "cq-leaderboard-v1";
-    const ADMIN_KEY = "cq-admin-v1";
     const BOARD_SHOW = 20;
     const BOARD_KEEP = 200;
     const DEFAULT_NAME = "Explorer";
-    // Salted hash only. This is a kid-lock for one browser, not a password and not account security.
+    // Fixed kid-lock for this public page. Not stored, and not account security.
+    // An older cq-admin-v1 PIN hash in this browser is ignored.
+    const ADMIN_USER = "admin";
+    const ADMIN_PASS = "2026";
     let boardFrom = "home";
     let adminUnlocked = false;
     let adminFlash = "";
 
-    function sha256Hex(message) {
-      const K = new Uint32Array([
-        0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
-        0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
-        0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
-        0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
-        0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
-        0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
-        0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
-        0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
-      ]);
-      const bytes = new TextEncoder().encode(message);
-      const bitLen = bytes.length * 8;
-      const withPad = new Uint8Array(((bytes.length + 9 + 63) >> 6) << 6);
-      withPad.set(bytes);
-      withPad[bytes.length] = 0x80;
-      const view = new DataView(withPad.buffer);
-      view.setUint32(withPad.length - 8, Math.floor(bitLen / 0x100000000));
-      view.setUint32(withPad.length - 4, bitLen >>> 0);
-      let h0 = 0x6a09e667, h1 = 0xbb67ae85, h2 = 0x3c6ef372, h3 = 0xa54ff53a;
-      let h4 = 0x510e527f, h5 = 0x9b05688c, h6 = 0x1f83d9ab, h7 = 0x5be0cd19;
-      const w = new Uint32Array(64);
-      const rotr = (x, n) => (x >>> n) | (x << (32 - n));
-      for (let i = 0; i < withPad.length; i += 64) {
-        for (let t = 0; t < 16; t++) w[t] = view.getUint32(i + t * 4);
-        for (let t = 16; t < 64; t++) {
-          const s0 = rotr(w[t - 15], 7) ^ rotr(w[t - 15], 18) ^ (w[t - 15] >>> 3);
-          const s1 = rotr(w[t - 2], 17) ^ rotr(w[t - 2], 19) ^ (w[t - 2] >>> 10);
-          w[t] = (w[t - 16] + s0 + w[t - 7] + s1) >>> 0;
-        }
-        let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
-        for (let t = 0; t < 64; t++) {
-          const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
-          const ch = (e & f) ^ (~e & g);
-          const temp1 = (h + S1 + ch + K[t] + w[t]) >>> 0;
-          const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
-          const maj = (a & b) ^ (a & c) ^ (b & c);
-          const temp2 = (S0 + maj) >>> 0;
-          h = g; g = f; f = e; e = (d + temp1) >>> 0; d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
-        }
-        h0 = (h0 + a) >>> 0; h1 = (h1 + b) >>> 0; h2 = (h2 + c) >>> 0; h3 = (h3 + d) >>> 0;
-        h4 = (h4 + e) >>> 0; h5 = (h5 + f) >>> 0; h6 = (h6 + g) >>> 0; h7 = (h7 + h) >>> 0;
-      }
-      return [h0, h1, h2, h3, h4, h5, h6, h7].map((x) => x.toString(16).padStart(8, "0")).join("");
-    }
-    function randomSalt() {
-      const bytes = new Uint8Array(16);
-      if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(bytes);
-      else for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
-      let hex = "";
-      bytes.forEach((b) => { hex += b.toString(16).padStart(2, "0"); });
-      return hex;
-    }
-    function sameHex(a, b) {
-      if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
-      let diff = 0;
-      for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-      return diff === 0;
-    }
-    function hashPin(pin, salt) { return sha256Hex("capital-quest-pin-v1\n" + salt + "\n" + pin); }
-    function pinLooksOk(pin) { return /^[0-9]{4,6}$/.test(pin); }
-    function loadAdminLock() {
-      try {
-        const raw = JSON.parse(localStorage.getItem(ADMIN_KEY) || "null");
-        if (!raw || typeof raw !== "object") return null;
-        if (typeof raw.salt !== "string" || typeof raw.hash !== "string") return null;
-        if (!/^[0-9a-f]{32}$/.test(raw.salt) || !/^[0-9a-f]{64}$/.test(raw.hash)) return null;
-        return { salt: raw.salt, hash: raw.hash };
-      } catch (err) { return null; }
-    }
-    function setAdminPin(pin) {
-      try {
-        const salt = randomSalt();
-        localStorage.setItem(ADMIN_KEY, JSON.stringify({ salt, hash: hashPin(pin, salt) }));
-        adminUnlocked = true;
-        return true;
-      } catch (err) { return false; }
-    }
-    function clearAdminPin() {
-      localStorage.removeItem(ADMIN_KEY);
-      adminUnlocked = false;
-    }
-    function unlockAdmin(pin) {
-      const rec = loadAdminLock();
-      if (!rec || !pinLooksOk(pin)) { adminUnlocked = false; return false; }
-      const ok = sameHex(hashPin(pin, rec.salt), rec.hash);
-      adminUnlocked = ok;
-      return ok;
+    function signInAdmin(username, password) {
+      adminUnlocked = username === ADMIN_USER && password === ADMIN_PASS;
+      return adminUnlocked;
     }
     function cleanName(value) {
       const text = String(value || "").replace(/[\u0000-\u001F\u007F]/g, "").replace(/\s+/g, " ").trim().slice(0, 20);
@@ -2048,55 +1965,40 @@
       box.appendChild(row);
       anchor.insertAdjacentElement("afterend", box);
     }
-    function pinControl(name, label) {
+    function loginControl(name, label, type) {
       const input = el("input", {
-        class: "wide", type: "password", name, inputmode: "numeric", maxlength: "6",
-        autocomplete: "off", spellcheck: "false", "aria-label": label,
+        class: "wide", type, name, maxlength: "64", autocomplete: "off",
+        autocapitalize: "off", autocorrect: "off", spellcheck: "false", "aria-label": label,
       });
       const wrap = el("label", { class: "block-label" }, el("span", {}, label));
       wrap.appendChild(input);
       return wrap;
     }
-    function buildPinSetup() {
+    function buildLogin() {
       const form = el("form", { autocomplete: "off" });
-      const first = pinControl("pin", "Choose a PIN");
-      const second = pinControl("pin2", "PIN again");
+      const user = loginControl("username", "Username", "text");
+      const pass = loginControl("password", "Password", "password");
       const error = el("p", { class: "feedback" }, "");
       form.append(
-        el("p", { class: "honesty" }, "Choose 4 to 6 digits a child on this computer will not guess. The digits are saved only as a hash. Anyone who can open this browser’s saved data can still read the scores."),
-        first,
-        second,
-        el("button", { class: "primary", type: "submit" }, "Save PIN and open Admin"),
+        el("p", { class: "honesty" }, "This sign-in is only a kid-lock on a public page, not real security. The username and password are fixed. An older PIN saved in this browser is not used."),
+        user,
+        pass,
+        el("button", { class: "primary", type: "submit" }, "Sign in"),
         error
       );
       form.addEventListener("submit", (ev) => {
         ev.preventDefault();
-        const pin = first.querySelector("input").value.trim();
-        const again = second.querySelector("input").value.trim();
-        if (!pinLooksOk(pin)) { error.className = "feedback bad"; error.textContent = "Use 4 to 6 digits."; return; }
-        if (pin !== again) { error.className = "feedback bad"; error.textContent = "Those two PINs don’t match."; return; }
-        if (!setAdminPin(pin)) { error.className = "feedback bad"; error.textContent = "Couldn’t save the PIN in this browser."; return; }
-        first.querySelector("input").value = "";
-        second.querySelector("input").value = "";
-        renderAdmin();
-      });
-      return form;
-    }
-    function buildUnlock() {
-      const form = el("form", { autocomplete: "off" });
-      const field = pinControl("pin", "PIN");
-      const error = el("p", { class: "feedback" }, "");
-      form.append(field, el("button", { class: "primary", type: "submit" }, "Unlock"), error);
-      form.addEventListener("submit", (ev) => {
-        ev.preventDefault();
-        const pin = field.querySelector("input").value.trim();
-        if (!pinLooksOk(pin) || !unlockAdmin(pin)) {
+        const username = user.querySelector("input").value.trim();
+        const password = pass.querySelector("input").value.trim();
+        if (!signInAdmin(username, password)) {
           error.className = "feedback bad";
-          error.textContent = "That PIN doesn’t match.";
-          field.querySelector("input").select();
+          error.textContent = "That username or password doesn’t match.";
+          pass.querySelector("input").value = "";
+          user.querySelector("input").focus();
           return;
         }
-        field.querySelector("input").value = "";
+        user.querySelector("input").value = "";
+        pass.querySelector("input").value = "";
         renderAdmin();
       });
       return form;
@@ -2240,38 +2142,14 @@
       sec.appendChild(el("div", { class: "btnrow" }, reset));
       return sec;
     }
-    function buildPinSection() {
+    function buildLockSection() {
       const sec = el("section", { class: "admin-sec" });
-      const form = el("form", { autocomplete: "off" });
-      const first = pinControl("new-pin", "New PIN");
-      const second = pinControl("new-pin-2", "New PIN again");
-      const error = el("p", { class: "feedback" }, "");
-      form.append(first, second, el("div", { class: "btnrow" }, el("button", { class: "soft", type: "submit" }, "Change PIN")), error);
-      form.addEventListener("submit", (ev) => {
-        ev.preventDefault();
-        const pin = first.querySelector("input").value.trim();
-        const again = second.querySelector("input").value.trim();
-        if (!pinLooksOk(pin)) { error.className = "feedback bad"; error.textContent = "Use 4 to 6 digits."; return; }
-        if (pin !== again) { error.className = "feedback bad"; error.textContent = "Those two PINs don’t match."; return; }
-        if (!setAdminPin(pin)) { error.className = "feedback bad"; error.textContent = "Couldn’t save the PIN in this browser."; return; }
-        adminFlash = "PIN changed. It is stored as a hash, not as the digits. Back locks this panel.";
-        renderAdmin();
-      });
       const lock = el("button", { type: "button", class: "soft" }, "Lock panel");
       lock.addEventListener("click", () => { adminUnlocked = false; renderAdmin(); });
-      const clear = el("button", { type: "button", class: "soft danger" }, "Clear PIN");
-      clear.addEventListener("click", () => {
-        showConfirm(clear, "Remove the PIN? Until a new one is set, anyone using this browser can open Admin and choose their own. Scores and the campaign stay.", "Yes, clear the PIN", () => {
-          clearAdminPin();
-          adminFlash = "PIN cleared. Set a new one before a child uses this browser.";
-          renderAdmin();
-        });
-      });
       sec.append(
-        el("h3", {}, "PIN"),
-        el("p", { class: "mini" }, "Back locks this panel, and a refresh asks for the PIN again. Clearing it removes the kid-lock until you choose a new PIN."),
-        form,
-        el("div", { class: "btnrow" }, lock, clear)
+        el("h3", {}, "Lock"),
+        el("p", { class: "mini" }, "Back, Lock, or a refresh asks for the username and password again. The sign-in is fixed for this page and is not saved in this browser."),
+        el("div", { class: "btnrow" }, lock)
       );
       return sec;
     }
@@ -2290,7 +2168,7 @@
         kind: "capital-quest-backup",
         version: 1,
         exportedAt: new Date().toISOString(),
-        note: "Leaderboard and Revision Run review data from this browser. This file does not include the campaign save or the Admin PIN.",
+        note: "Leaderboard and Revision Run review data from this browser. This file does not include the campaign save.",
         leaderboard: { displayName: board.displayName, entries: board.entries },
         rogue: { missWeights: rogue.missWeights || {}, runs: rogue.runs || [], strict: !!rogue.strict },
       };
@@ -2345,7 +2223,7 @@
       const exp = el("button", { type: "button", class: "soft" }, "Export backup");
       const imp = el("button", { type: "button", class: "soft" }, "Import backup");
       exp.addEventListener("click", () => {
-        if (exportBackup()) { note.textContent = "Backup downloaded. It leaves out the campaign save and the PIN."; note.style.color = ""; }
+        if (exportBackup()) { note.textContent = "Backup downloaded. It leaves out the campaign save."; note.style.color = ""; }
         else { note.textContent = "Couldn’t export the backup."; note.style.color = "var(--coral)"; }
       });
       imp.addEventListener("click", () => file.click());
@@ -2363,7 +2241,7 @@
           if (problem) { note.textContent = problem; note.style.color = "var(--coral)"; return; }
           const runs = payload.leaderboard.entries.length;
           const weights = Object.keys(payload.rogue.missWeights).length;
-          showConfirm(imp, "Replace this browser’s leaderboard (" + runs + (runs === 1 ? " run" : " runs") + " in the file) and Revision Run review data (" + weights + (weights === 1 ? " weight" : " weights") + ")? The campaign save and the PIN stay.", "Yes, import", () => {
+          showConfirm(imp, "Replace this browser’s leaderboard (" + runs + (runs === 1 ? " run" : " runs") + " in the file) and Revision Run review data (" + weights + (weights === 1 ? " weight" : " weights") + ")? The campaign save stays.", "Yes, import", () => {
             if (!applyBackup(payload)) { adminFlash = "Couldn’t save the imported backup."; renderAdmin(); return; }
             const kept = loadBoard().entries.length;
             adminFlash = kept < runs ? ("Backup imported. Kept " + kept + " scores. This browser stores up to " + BOARD_KEEP + ".") : "Backup imported.";
@@ -2374,7 +2252,7 @@
       });
       sec.append(
         el("h3", {}, "Backup"),
-        el("p", { class: "mini" }, "The file holds the leaderboard and Revision Run review data. It does not include campaign coins, stars, mastery, or the PIN."),
+        el("p", { class: "mini" }, "The file holds the leaderboard and Revision Run review data. It does not include campaign coins, stars, or mastery."),
         el("div", { class: "btnrow" }, exp, imp),
         file,
         note
@@ -2388,12 +2266,12 @@
         adminFlash = "";
       }
       root.append(
-        el("p", { class: "honesty" }, "Nothing here changes campaign coins, stars, gems, or the shop. This PIN is only a kid-lock on this browser."),
+        el("p", { class: "honesty" }, "Nothing here changes campaign coins, stars, gems, or the shop. This sign-in is only a kid-lock on a public page, not real security."),
         buildNameSection(),
         buildSnapshotSection(),
         buildBoardAdminSection(),
         buildRogueLogSection(),
-        buildPinSection(),
+        buildLockSection(),
         buildBackupSection()
       );
       return root;
@@ -2401,17 +2279,16 @@
     function renderAdmin() {
       const gate = $("adminGate");
       const panel = $("adminPanel");
-      const rec = loadAdminLock();
       gate.textContent = "";
       panel.textContent = "";
-      if (!rec || !adminUnlocked) {
+      if (!adminUnlocked) {
         panel.classList.add("hide");
         gate.classList.remove("hide");
         if (adminFlash) {
           gate.appendChild(el("p", { class: "note-ok" }, adminFlash));
           adminFlash = "";
         }
-        gate.appendChild(rec ? buildUnlock() : buildPinSetup());
+        gate.appendChild(buildLogin());
         const input = gate.querySelector("input");
         if (input) input.focus();
         return;
