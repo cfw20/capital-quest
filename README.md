@@ -27,16 +27,16 @@ Close spellings still count, except on strict levels (unless you have bought Luc
 
 ## Parent admin
 
-**Admin** is a small link on the home screen. The first visit asks for a 4–6 digit PIN. Only a salted hash is stored, and only in this browser. It keeps a curious child on the same computer out of the parent panel. It is not real security: the site is public, there is no account, and anyone who can open the browser’s saved data can read or clear it.
+**Admin** is a small link on the home screen. It asks for a username and a password before the parent tools open. Those values are fixed in the page. Nothing is saved for the sign-in, and an older `cq-admin-v1` PIN hash left in this browser is ignored. It keeps a curious child on the same computer out of the parent panel. It is not real security: the site is public, there is no account, and anyone who can read the page can see how the check works.
 
-From Admin a parent can read every saved Revision Run, the current miss list, and a short mastery snapshot; remove a score or clear the board; reset Revision Run review weights and its short run log without touching the campaign; change or clear the PIN; edit the display name; and export or import a JSON backup of the leaderboard and Revision Run review data. The backup does not include campaign progress or the PIN. Runs already stored in `cq-rogue-v1` before the leaderboard existed stay in that short log (visible in Admin) and are not copied onto the board.
+From Admin a parent can read every saved Revision Run, the current miss list, and a short mastery snapshot; remove a score or clear the board; reset Revision Run review weights and its short run log without touching the campaign; edit the display name; and export or import a JSON backup of the leaderboard and Revision Run review data. The backup does not include campaign progress. Runs already stored in `cq-rogue-v1` before the leaderboard existed stay in that short log (visible in Admin) and are not copied onto the board.
 
-If the PIN is forgotten, delete the `cq-admin-v1` value for this site in the browser. That removes the kid-lock and does not wipe the campaign, the leaderboard, or Revision Run review data. Leaving Admin, or refreshing the page, asks for the PIN again.
+Back, Lock, or a refresh asks for the username and password again. That does not wipe the campaign, the leaderboard, or Revision Run review data.
 
 - `cq-adventure-v1` — campaign coins, stars, and the shop
 - `cq-rogue-v1` — Revision Run review weights and the last 12 runs
 - `cq-leaderboard-v1` — display name and leaderboard scores
-- `cq-admin-v1` — salted hash of the Admin PIN
+- `cq-admin-v1` — leftover from the old PIN, if this browser set one. Admin no longer reads or writes it.
 - `cq-mastery-v2` — practice memory used by Free practice and Revision Run
 
 ## Host it for free
