@@ -98,6 +98,8 @@
     .progress > i, .timerbar > i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--mint), var(--gold)); border-radius: 99px; transition: width .2s linear; }
     .timerbar.warn > i { background: var(--coral); }
     .timerbar { display: none; } .timerbar.on { display: block; }
+    .timerread { color: var(--cream); font-family: Fredoka, Nunito, sans-serif; font-weight: 700; text-align: center; margin: -2px 0 10px; }
+    .timerread.warn { color: #ffd0d0; }
     .card { background: var(--card); border-radius: 28px; padding: 18px 18px 16px; box-shadow: var(--shadow); }
     .card.deal { animation: deal .45s cubic-bezier(.2, 1.1, .3, 1); }
     .card.shake { animation: shake .45s ease; }
@@ -259,6 +261,8 @@
         <p class="label">What to study</p><div class="chips" id="packs"></div>
         <p class="label">Region</p><div class="chips" id="regions"></div>
         <p class="label">How many questions</p><div class="chips" id="counts"></div>
+        <p class="label">Timer</p><div class="chips" id="timers"></div>
+        <p class="mini" id="timerNote"></p>
         <p class="progress-line" id="bestLine"></p>
         <div class="btnrow">
           <button class="primary" id="playBtn" type="button">Let’s practice</button>
@@ -330,6 +334,7 @@
       </div>
       <div class="progress" aria-hidden="true"><i id="bar"></i></div>
       <div class="timerbar" id="timerbar"><i id="timerfill"></i></div>
+      <p class="timerread hide" id="timerRead" aria-live="polite"></p>
       <div class="card" id="card">
         <div class="mapwrap" id="mapwrap">
           <svg id="mapSvg" viewBox="0 0 360 180" role="img" aria-label="World map"></svg>
@@ -463,6 +468,14 @@
       {id:"Asia", label:"Asia"}, {id:"Europe", label:"Europe"}, {id:"Oceania", label:"Oceania"},
     ];
     const COUNTS = [10, 20, "All"];
+    const PRACTICE_TIMER_KEY = "cq-practice-timer";
+    const PRACTICE_TIMERS = [
+      {id:0, label:"Off"},
+      {id:30, label:"30 seconds"},
+      {id:20, label:"20 seconds"},
+      {id:14, label:"14 seconds"},
+      {id:10, label:"10 seconds"},
+    ];
     const ROGUE_KEY = "cq-rogue-v1";
     const ROGUE_HEARTS = 3;
     const ROGUE_HEART_CAP = 5;
@@ -476,7 +489,7 @@
       { name:"Final test", blurb:"10 seconds, one try, and capitals you have not locked in.", tries:1, timer:10 },
     ];
 
-    const practice = { mode:"learn", pack:"starter", region:"all", count:10 };
+    const practice = { mode:"learn", pack:"starter", region:"all", count:10, timer: loadPracticeTimer() };
     const rogueSetup = { strict:false, ready:false };
     const state = {
       campaign: false, rogue: null, world: null, level: null, levelIdx: 0,
@@ -484,6 +497,7 @@
       phase: "study", missed: [], requeued: new Set(),
       firstTryOk: 0, usedHelp: false, coinsEarned: 0,
       timer: null, timeLeft: 0, timeMax: 0, muted: localStorage.getItem("cq-mute")==="1",
+      questionResolved: false, swallowSubmit: false, practiceResume: null,
     };
 
     function defaultSave() {
@@ -703,6 +717,28 @@
     }
 
     /* practice chips */
+    function loadPracticeTimer(){
+      try {
+        const n = Number(localStorage.getItem(PRACTICE_TIMER_KEY));
+        if (PRACTICE_TIMERS.some((t) => t.id === n)) return n;
+      } catch (err) {}
+      return 0;
+    }
+    function savePracticeTimer(){
+      try { localStorage.setItem(PRACTICE_TIMER_KEY, String(practice.timer || 0)); } catch (err) {}
+    }
+    function practiceTimerSeconds(){
+      const n = Number(practice.timer);
+      return PRACTICE_TIMERS.some((t) => t.id === n && n > 0) ? n : 0;
+    }
+    function timerNote(){
+      const secs = practiceTimerSeconds();
+      if (!secs) return "Off keeps every question untimed.";
+      const when = practice.mode==="learn"
+        ? "The clock starts when you type, then resets for the next question."
+        : "Each question counts down, then the clock resets.";
+      return secs + " seconds. " + when + " Time’s up counts as a miss.";
+    }
     function renderChips() {
       const mk = (el, items, obj, key) => {
         el.innerHTML = "";
@@ -712,7 +748,12 @@
           const b = document.createElement("button");
           b.type="button"; b.className="chip"; b.textContent=label;
           b.setAttribute("aria-pressed", String(obj[key] === id));
-          b.addEventListener("click", () => { obj[key] = id; renderChips(); showBest(); });
+          b.addEventListener("click", () => {
+            obj[key] = id;
+            if (key==="timer") savePracticeTimer();
+            renderChips();
+            showBest();
+          });
           el.appendChild(b);
         });
       };
@@ -720,6 +761,8 @@
       mk($("packs"), PACKS, practice, "pack");
       mk($("regions"), REGIONS, practice, "region");
       mk($("counts"), COUNTS, practice, "count");
+      mk($("timers"), PRACTICE_TIMERS, practice, "timer");
+      $("timerNote").textContent = timerNote();
     }
     function masteryMap() { try { return JSON.parse(localStorage.getItem(MASTERY)||"{}"); } catch { return {}; } }
     function isMastered(code) { return (masteryMap()[code]?.firstTry || 0) >= 2; }
@@ -803,22 +846,61 @@
       $("watchText").textContent=item.watch||""; $("watchBox").style.display=item.watch?"block":"none";
       drawMap(item);
     }
-    function stopTimer(){ if(state.timer){ clearInterval(state.timer); state.timer=null; } $("timerbar").classList.remove("on","warn"); }
-    function startTimer(){
-      stopTimer();
-      if(!state.level || !state.level.timer || state.phase!=="recall") return;
-      const bonus = state.rogue ? 0 : (save.upgrades.slow || 0) * 5;
-      state.timeMax = state.level.timer + bonus;
-      state.timeLeft = state.timeMax;
-      $("timerbar").classList.add("on"); $("timerbar").classList.remove("warn");
-      $("timerfill").style.width="100%";
+    function stopTimer(){
+      if(state.timer){ clearInterval(state.timer); state.timer=null; }
+      $("timerbar").classList.remove("on","warn");
+      const read=$("timerRead");
+      if(read){ read.classList.add("hide"); read.classList.remove("warn"); }
+    }
+    function paintPracticeClock(){
+      const read=$("timerRead");
+      if(!read) return;
+      const secs=Math.max(0, Math.ceil(state.timeLeft - 1e-9));
+      const label=secs + (secs===1 ? " second left" : " seconds left");
+      if(read.textContent!==label) read.textContent=label;
+      read.classList.toggle("warn", state.timeLeft<=5);
+      read.classList.remove("hide");
+    }
+    function runClock(showReadout){
+      $("timerbar").classList.add("on");
+      $("timerbar").classList.remove("warn");
+      $("timerfill").style.width=(Math.max(0, state.timeLeft/state.timeMax)*100)+"%";
+      if(state.timeLeft<=5) $("timerbar").classList.add("warn");
+      if(showReadout) paintPracticeClock();
       state.timer=setInterval(()=>{
         state.timeLeft -= 0.1;
         const pct=Math.max(0, state.timeLeft/state.timeMax)*100;
         $("timerfill").style.width=pct+"%";
         if(state.timeLeft<=5) $("timerbar").classList.add("warn");
+        if(showReadout) paintPracticeClock();
         if(state.timeLeft<=0){ stopTimer(); onTimeout(); }
       },100);
+    }
+    function startTimer(){
+      const resume=state.practiceResume;
+      state.practiceResume=null;
+      stopTimer();
+      if(state.phase!=="recall") return;
+      if(state.level && state.level.timer){
+        const bonus = state.rogue ? 0 : (save.upgrades.slow || 0) * 5;
+        state.timeMax = state.level.timer + bonus;
+        state.timeLeft = state.timeMax;
+        runClock(false);
+        return;
+      }
+      if(state.campaign || state.rogue) return;
+      const secs=practiceTimerSeconds();
+      if(!secs) return;
+      state.timeMax=secs;
+      state.timeLeft=(typeof resume==="number" && resume>0) ? resume : secs;
+      runClock(true);
+    }
+    function resumePracticeClock(left){
+      if(left==null || state.campaign || state.rogue) return;
+      if(state.phase!=="recall" || state.questionResolved) return;
+      if(!(left>0)){ onTimeout(); return; }
+      state.practiceResume=left;
+      startTimer();
     }
     function setPhase(phase){
       state.phase=phase;
@@ -835,6 +917,8 @@
       $("skipBtn").style.display = recall && !state.campaign ? "" : (recall && state.level && !state.level.timer ? "" : "none");
       if (state.campaign || state.rogue) $("skipBtn").style.display = "none";
       $("goBtn").textContent = phase==="practice" ? "Lock it in" : "Check";
+      const practiceSecs = (!state.campaign && !state.rogue) ? practiceTimerSeconds() : 0;
+      $("quizMeBtn").textContent = (study && practiceSecs) ? ("Now type it · " + practiceSecs + "s") : "Now type it";
       syncItems();
       if (recall || phase==="practice"){ $("guess").disabled=false; $("goBtn").disabled=false; $("guess").value=""; $("guess").focus(); }
       if (recall) startTimer(); else stopTimer();
@@ -857,6 +941,7 @@
     }
     function deal(){
       const item=current(); state.tries=0; state.hints=0; state.flexTypo=0;
+      state.questionResolved=false; state.swallowSubmit=false; state.practiceResume=null;
       $("score").textContent=state.score; $("streak").textContent=state.streak;
       $("qnum").textContent=(state.i+1)+"/"+state.queue.length;
       $("bar").style.width=(state.i/state.queue.length)*100+"%";
@@ -898,22 +983,33 @@
     function sadly(){ const m=$("mascot"); m.classList.remove("yes","no"); void m.offsetWidth; m.classList.add("no"); $("card").classList.remove("shake"); void $("card").offsetWidth; $("card").classList.add("shake"); tone("bad"); }
     function finishRecap(ok){ $("card").classList.toggle("glow",ok); $("bar").style.width=((state.i+1)/state.queue.length)*100+"%"; setPhase("recap"); $("nextBtn").focus(); }
     function onTimeout(){
-      if(state.phase!=="recall") return;
+      if(state.phase!=="recall" || state.questionResolved) return;
       const item=current();
       if (state.rogue) return rogueMiss(item, "(time)", null);
+      if(!state.campaign){ state.questionResolved=true; state.swallowSubmit=true; }
       state.streak=0; $("streak").textContent="0";
       state.missed.push({item, guess:"(time)"}); markResult(item.code,false,false);
       $("feedback").className="feedback bad"; $("feedback").textContent="Time’s up. It’s "+item.capital+".";
       $("teachBlock").classList.remove("hide"); $("where").classList.remove("hide");
-      if(!state.campaign){ setPhase("practice"); } else finishRecap(false);
+      finishRecap(false);
       sadly();
     }
     function onCheck(ev){
       ev.preventDefault();
-      if(state.phase==="recap"){ next(); return; }
+      if(state.phase==="recap"){
+        if(state.swallowSubmit){ state.swallowSubmit=false; return; }
+        next(); return;
+      }
       if(state.phase==="study"){ setPhase("recall"); return; }
       const item=current(); const guess=$("guess").value;
       if(!guess.trim()) return;
+      const practiceRecall=!state.campaign && !state.rogue && state.phase==="recall";
+      let resumeClock=null;
+      if(practiceRecall && state.timer){
+        if(state.questionResolved) return;
+        resumeClock=state.timeLeft;
+        stopTimer();
+      }
       if(state.phase==="practice"){
         if(isCorrect(item,guess)){ $("feedback").className="feedback ok"; $("feedback").textContent="Got the spelling. "+item.capital+" it is."; tone("ok"); finishRecap(false); }
         else { sadly(); $("feedback").className="feedback bad"; $("feedback").textContent="Look at the name above and try that spelling."; $("guess").select(); }
@@ -923,11 +1019,12 @@
       if(almost && !isCorrect(item,guess)){
         state.tries+=1; state.streak=0; $("streak").textContent="0"; sadly();
         $("feedback").className="feedback hint";
-        if(state.tries < (state.level?state.level.tries:2)){ $("feedback").textContent=almost+" Try the actual capital!"; return; }
+        if(state.tries < (state.level?state.level.tries:2)){ $("feedback").textContent=almost+" Try the actual capital!"; resumePracticeClock(resumeClock); return; }
         failQuestion(item,guess,almost);
         return;
       }
       if(isCorrect(item,guess)){
+        if(practiceRecall) state.questionResolved=true;
         const first=state.tries===0 && state.hints===0 && !(state.rogue && state.rogue.letterHint);
         state.score+=1; state.streak+=1; if(first) state.firstTryOk+=1;
         if (state.rogue) noteRogueCorrect(item, first);
@@ -939,11 +1036,12 @@
       }
       state.tries+=1; state.streak=0; $("streak").textContent="0"; sadly();
       const maxTries=(state.level?state.level.tries:2)+(state.rogue?0:(save.upgrades.safety||0));
-      if(state.tries<maxTries){ $("feedback").className="feedback bad"; $("feedback").textContent="Not quite — have another go!"; $("guess").select(); return; }
+      if(state.tries<maxTries){ $("feedback").className="feedback bad"; $("feedback").textContent="Not quite — have another go!"; $("guess").select(); resumePracticeClock(resumeClock); return; }
       failQuestion(item,guess,null);
     }
     function failQuestion(item,guess,almost){
       if (state.rogue) return rogueMiss(item, guess, almost);
+      if(!state.campaign) state.questionResolved=true;
       state.missed.push({item,guess}); markResult(item.code,false,false);
       $("feedback").className="feedback bad";
       $("feedback").textContent=(almost?almost+" ":"")+"It’s "+item.capital+"."+(state.campaign?"":" Type it once to remember the spelling.");
@@ -963,7 +1061,9 @@
       $("feedback").className="feedback hint"; $("feedback").textContent=text; tone("hint");
     }
     function onSkip(){
-      if(state.phase!=="recall"||state.campaign||state.rogue) return;
+      if(state.phase!=="recall"||state.campaign||state.rogue||state.questionResolved) return;
+      state.questionResolved=true;
+      stopTimer();
       const item=current(); state.streak=0; $("streak").textContent="0";
       state.missed.push({item,guess:$("guess").value||"(skipped)"}); markResult(item.code,false,false);
       if(!state.requeued.has(item.code)){ state.requeued.add(item.code); const at=Math.min(state.i+3,state.queue.length); state.queue.splice(at,0,item); }
