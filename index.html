@@ -459,9 +459,20 @@
       treasure: { bg:"#d7c18a", grid:"#8a6a32", same:"#5a3a10", other:"#9a7a40", pin:"#c0471a", ring:"#fff3c0", wrap:"#d7c18a" },
     };
     const MODES = [{id:"learn", label:"Learn, then type"}, {id:"quiz", label:"Quiz only"}];
+    function packSize(id) {
+      const list = window.CAPITALS || [];
+      if (id === "starter") return list.filter((c) => c.pack === "starter").length;
+      if (id === "school") return list.filter((c) => c.pack === "starter" || c.pack === "school").length;
+      if (id === "challenge") return list.filter((c) => c.pack === "challenge").length;
+      if (id === "all") return list.length;
+      return 0;
+    }
     const PACKS = [
-      {id:"starter", label:"Starter pack (30)"}, {id:"school", label:"School pack (81)"},
-      {id:"challenge", label:"Challenge pack"}, {id:"all", label:"Whole world"}, {id:"review", label:"My review list"},
+      {id:"starter", label:"Starter pack (" + packSize("starter") + ")"},
+      {id:"school", label:"School pack (" + packSize("school") + ")"},
+      {id:"challenge", label:"Challenge pack (" + packSize("challenge") + ")"},
+      {id:"all", label:"Whole world (" + packSize("all") + ")"},
+      {id:"review", label:"My review list"},
     ];
     const REGIONS = [
       {id:"all", label:"All regions"}, {id:"Africa", label:"Africa"}, {id:"Americas", label:"Americas"},
