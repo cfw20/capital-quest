@@ -82,6 +82,7 @@
     .chip, button.primary, button.ghost, button.soft, button.go { font-family: inherit; font-weight: 800; cursor: pointer; }
     .chip { appearance: none; border: 2px solid #e6ddd0; background: #fff; color: var(--ink); border-radius: 999px; padding: 8px 14px; font-size: .92rem; }
     .chip[aria-pressed="true"] { border-color: var(--teal); background: var(--teal); color: #fff; }
+    .chip:disabled { opacity: .55; cursor: default; }
     button.primary { appearance: none; border: 0; background: var(--gold); color: #1a2a20; border-radius: 16px; padding: 14px 22px; font-size: 1.1rem; box-shadow: 0 8px 0 #e09a20; width: 100%; }
     button.primary:active { transform: translateY(4px); box-shadow: 0 4px 0 #e09a20; }
     button.primary:disabled { opacity: .5; cursor: not-allowed; box-shadow: none; transform: none; }
@@ -231,11 +232,11 @@
       <div class="panel">
         <div class="btnrow">
           <button class="primary" id="continueBtn" type="button">Continue</button>
-          <button class="soft mode" id="rogueBtn" type="button">Revision Run<span>30 questions that get harder</span></button>
+          <button class="soft mode" id="rogueBtn" type="button">Revision Run<span>30 questions · Normal or Impossible</span></button>
           <button class="soft" id="levelsBtn" type="button">Choose a level</button>
           <button class="soft" id="shopBtn" type="button">Shop & upgrades</button>
           <button class="soft" id="practiceBtn" type="button">Free practice</button>
-          <button class="soft" id="boardBtn" type="button">Leaderboard<span>Revision Run scores on this computer</span></button>
+          <button class="soft" id="boardBtn" type="button">Leaderboard<span>Normal and Impossible scores</span></button>
         </div>
       </div>
       <div class="quiet-row"><button class="quiet" id="adminBtn" type="button" title="Parent panel for Revision Run">Admin</button></div>
@@ -286,9 +287,15 @@
 
     <section class="screen" id="rogue">
       <h1>Revision Run</h1>
-      <p class="lede">Thirty capitals, five rounds, each one harder. You have 3 hearts. Miss one and it comes back later. At the end you only review the ones you got wrong.</p>
+      <p class="lede" id="rogueLede">Thirty capitals, five rounds, each one harder. You have 3 hearts. Miss one and it comes back later. At the end you only review the ones you got wrong.</p>
       <div class="panel">
-        <ol class="rounds">
+        <p class="label">How hard</p>
+        <div class="chips">
+          <button class="chip" id="rogueNormal" type="button" aria-pressed="true">Normal</button>
+          <button class="chip" id="rogueImpossible" type="button" aria-pressed="false">Impossible</button>
+        </div>
+        <p class="label">The five rounds</p>
+        <ol class="rounds" id="rogueRounds">
           <li>Warm-up — no clock, 2 tries, mostly school capitals</li>
           <li>Mix-up — no clock, 2 tries, harder capitals mixed in</li>
           <li>On the clock — 20 seconds, 2 tries</li>
@@ -418,11 +425,16 @@
 
     <section class="screen" id="board">
       <h1>Leaderboard</h1>
-      <p class="lede">Revision Run scores on this computer. A higher score ranks higher. If the score matches, the run that got further through the 30 questions ranks higher, and a newer run wins if those match too.</p>
+      <p class="lede">Revision Run scores on this computer. Normal and Impossible are separate lists, and a run with no mode counts as Normal. A higher score ranks higher. If the score matches, the run that got further through the 30 questions ranks higher, and a newer run wins if those match too.</p>
       <div class="panel">
         <label class="label" for="boardName">Your name</label>
         <input class="wide" type="text" id="boardName" maxlength="20" autocomplete="nickname" autocapitalize="words" spellcheck="false" placeholder="Explorer" aria-describedby="boardNameHint" />
         <p class="mini" id="boardNameHint">Type your name, or leave this blank to stay Explorer. New runs use whatever is here. Older scores keep the name they were saved with.</p>
+        <p class="label">Which scores</p>
+        <div class="chips">
+          <button class="chip" id="boardNormal" type="button" aria-pressed="true">Normal</button>
+          <button class="chip" id="boardImpossible" type="button" aria-pressed="false">Impossible</button>
+        </div>
         <div id="boardList"></div>
         <div class="btnrow" style="margin-top:14px">
           <button class="soft" id="boardBack" type="button">Back</button>
@@ -459,9 +471,20 @@
       treasure: { bg:"#d7c18a", grid:"#8a6a32", same:"#5a3a10", other:"#9a7a40", pin:"#c0471a", ring:"#fff3c0", wrap:"#d7c18a" },
     };
     const MODES = [{id:"learn", label:"Learn, then type"}, {id:"quiz", label:"Quiz only"}];
+    function packSize(id) {
+      const list = window.CAPITALS || [];
+      if (id === "starter") return list.filter((c) => c.pack === "starter").length;
+      if (id === "school") return list.filter((c) => c.pack === "starter" || c.pack === "school").length;
+      if (id === "challenge") return list.filter((c) => c.pack === "challenge").length;
+      if (id === "all") return list.length;
+      return 0;
+    }
     const PACKS = [
-      {id:"starter", label:"Starter pack (30)"}, {id:"school", label:"School pack (81)"},
-      {id:"challenge", label:"Challenge pack"}, {id:"all", label:"Whole world"}, {id:"review", label:"My review list"},
+      {id:"starter", label:"Starter pack (" + packSize("starter") + ")"},
+      {id:"school", label:"School pack (" + packSize("school") + ")"},
+      {id:"challenge", label:"Challenge pack (" + packSize("challenge") + ")"},
+      {id:"all", label:"Whole world (" + packSize("all") + ")"},
+      {id:"review", label:"My review list"},
     ];
     const REGIONS = [
       {id:"all", label:"All regions"}, {id:"Africa", label:"Africa"}, {id:"Americas", label:"Americas"},
@@ -477,10 +500,14 @@
       {id:10, label:"10 seconds"},
     ];
     const ROGUE_KEY = "cq-rogue-v1";
+    const ROGUE_DIFFICULTY_KEY = "cq-rogue-difficulty";
     const ROGUE_HEARTS = 3;
     const ROGUE_HEART_CAP = 5;
+    const IMPOSSIBLE_HEARTS = 2;
+    const IMPOSSIBLE_HEART_CAP = 3;
     const ROGUE_PER_ROUND = 6;
     const ROGUE_TIME_BONUS = 8;
+    const IMPOSSIBLE_TIME_BONUS = 3;
     const ROGUE_ROUNDS = [
       { name:"Warm-up", blurb:"No clock and two tries. Mostly school capitals.", tries:2, timer:null },
       { name:"Mix-up", blurb:"No clock and two tries, with more hard capitals mixed in.", tries:2, timer:null },
@@ -488,9 +515,32 @@
       { name:"Short clock", blurb:"14 seconds and only one try.", tries:1, timer:14 },
       { name:"Final test", blurb:"10 seconds, one try, and capitals you have not locked in.", tries:1, timer:10 },
     ];
+    const ROGUE_ROUNDS_IMPOSSIBLE = [
+      { name:"Opening", blurb:"14 seconds, one try, and the hardest capitals.", tries:1, timer:14 },
+      { name:"Faster", blurb:"10 seconds and one try.", tries:1, timer:10 },
+      { name:"Tighter", blurb:"8 seconds and one try.", tries:1, timer:8 },
+      { name:"Sprint", blurb:"6 seconds and one try.", tries:1, timer:6 },
+      { name:"Last gasp", blurb:"5 seconds, one try, and still the hardest capitals.", tries:1, timer:5 },
+    ];
+    const ROGUE_ROUND_LINES = {
+      normal: [
+        "Warm-up — no clock, 2 tries, mostly school capitals",
+        "Mix-up — no clock, 2 tries, harder capitals mixed in",
+        "On the clock — 20 seconds, 2 tries",
+        "Short clock — 14 seconds, 1 try",
+        "Final test — 10 seconds, 1 try, ones you have not locked in",
+      ],
+      impossible: [
+        "Opening — 14 seconds, 1 try, hardest capitals",
+        "Faster — 10 seconds, 1 try",
+        "Tighter — 8 seconds, 1 try",
+        "Sprint — 6 seconds, 1 try",
+        "Last gasp — 5 seconds, 1 try",
+      ],
+    };
 
     const practice = { mode:"learn", pack:"starter", region:"all", count:10, timer: loadPracticeTimer() };
-    const rogueSetup = { strict:false, ready:false };
+    const rogueSetup = { strict:false, difficulty:"normal", ready:false };
     const state = {
       campaign: false, rogue: null, world: null, level: null, levelIdx: 0,
       queue: [], i: 0, score: 0, streak: 0, tries: 0, hints: 0,
@@ -1279,6 +1329,24 @@
       if (letter || whisper) return lead + "What’s the capital? It starts with “" + item.capital[0].toUpperCase() + "”.";
       return lead + "What’s the capital?";
     }
+    function rogueDifficulty(value) {
+      return value === "impossible" ? "impossible" : "normal";
+    }
+    function loadRogueDifficulty() {
+      try { return rogueDifficulty(localStorage.getItem(ROGUE_DIFFICULTY_KEY)); }
+      catch (err) { return "normal"; }
+    }
+    function saveRogueDifficulty(mode) {
+      const next = rogueDifficulty(mode);
+      try { localStorage.setItem(ROGUE_DIFFICULTY_KEY, next); } catch (err) { /* keep the choice for this visit */ }
+      return next;
+    }
+    function rogueRoundsFor(mode) {
+      return rogueDifficulty(mode) === "impossible" ? ROGUE_ROUNDS_IMPOSSIBLE : ROGUE_ROUNDS;
+    }
+    function rogueTimeBonusFor(mode) {
+      return rogueDifficulty(mode) === "impossible" ? IMPOSSIBLE_TIME_BONUS : ROGUE_TIME_BONUS;
+    }
     function loadRogue() {
       const d = { missWeights:{}, runs:[], strict:false };
       try {
@@ -1317,6 +1385,15 @@
       }
       return list[list.length - 1];
     }
+    function rogueWeightImpossible(c, round, missWeights) {
+      if (c.pack !== "challenge") return 0;
+      const mastered = isMastered(c.code);
+      const misses = (missWeights && missWeights[c.code]) || 0;
+      let w = mastered ? 0.55 : 1.2;
+      if (round >= 3 && !mastered) w *= 1.35;
+      if (misses > 0) w *= 1 + misses * 1.6;
+      return w;
+    }
     function rogueWeight(c, round, missWeights) {
       const mastered = isMastered(c.code);
       const misses = (missWeights && missWeights[c.code]) || 0;
@@ -1349,19 +1426,22 @@
       if (misses > 0) w *= 1 + misses * (round === 0 ? 0.35 : 1.6);
       return w;
     }
-    function reserveRogueMisses(missWeights) {
+    function reserveRogueMisses(missWeights, difficulty) {
+      const impossible = rogueDifficulty(difficulty) === "impossible";
       const plan = [[],[],[],[],[]];
       const map = byCode();
       const entries = Object.entries(missWeights || {})
-        .filter(([code, n]) => n > 0 && map[code])
+        .filter(([code, n]) => n > 0 && map[code] && (!impossible || map[code].pack === "challenge"))
         .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
       const slots = [4, 4, 4, 3, 2, 1];
       entries.slice(0, 6).forEach(([code], i) => { plan[slots[i]].push(map[code]); });
       return plan;
     }
-    function buildRogueQueue(missWeights) {
+    function buildRogueQueue(missWeights, difficulty) {
+      const mode = rogueDifficulty(difficulty);
+      const impossible = mode === "impossible";
       const used = new Set();
-      const plan = reserveRogueMisses(missWeights);
+      const plan = reserveRogueMisses(missWeights, mode);
       // Hold recent misses for their target rounds so earlier rounds cannot take them first.
       for (let r = 0; r < plan.length; r++) {
         const kept = [];
@@ -1379,7 +1459,7 @@
           guard += 1;
           let avail = (window.CAPITALS || []).filter((c) => !used.has(c.code) && pred(c));
           if (!avail.length) break;
-          const c = weightedPick(avail, (x) => rogueWeight(x, round, missWeights));
+          const c = weightedPick(avail, (x) => impossible ? rogueWeightImpossible(x, round, missWeights) : rogueWeight(x, round, missWeights));
           used.add(c.code);
           out.push(c);
         }
@@ -1394,7 +1474,9 @@
           if (room <= 0 || n <= 0) return;
           bag.push(...drawN(pred, Math.min(n, room), r));
         };
-        if (r === 0) {
+        if (impossible) {
+          fill((c) => c.pack === "challenge", ROGUE_PER_ROUND);
+        } else if (r === 0) {
           fill((c) => c.pack==="school", 5);
           fill((c) => c.pack==="starter" && !isMastered(c.code), 1);
           fill((c) => c.pack==="school" || (c.pack==="starter" && !isMastered(c.code)), ROGUE_PER_ROUND);
@@ -1412,7 +1494,7 @@
           fill((c) => !isMastered(c.code), ROGUE_PER_ROUND);
           fill((c) => c.pack==="challenge" || c.pack==="school", ROGUE_PER_ROUND);
         }
-        fill(() => true, ROGUE_PER_ROUND);
+        if (!impossible) fill(() => true, ROGUE_PER_ROUND);
         rounds.push(shuffle(bag));
       }
       return rounds.flat();
@@ -1422,7 +1504,8 @@
       if (!line) return;
       if (!state.rogue) { line.classList.add("hide"); return; }
       const r = Math.max(0, state.rogue.round | 0);
-      const base = ROGUE_ROUNDS[r] || ROGUE_ROUNDS[0];
+      const rounds = rogueRoundsFor(state.rogue.difficulty);
+      const base = rounds[r] || rounds[0];
       const hearts = state.rogue.hearts > 0 ? "♥".repeat(state.rogue.hearts) : "no hearts";
       const bits = ["Round " + (r + 1) + "/5", base.name, hearts];
       if (state.level && state.level.timer) bits.push(state.level.timer + "s");
@@ -1436,10 +1519,10 @@
       line.classList.remove("hide");
     }
     function enterRogueRound(r) {
-      const base = ROGUE_ROUNDS[r];
+      const base = rogueRoundsFor(state.rogue.difficulty)[r];
       let bonus = 0;
       if (base.timer && state.rogue.pendingTime > 0) {
-        bonus = ROGUE_TIME_BONUS;
+        bonus = rogueTimeBonusFor(state.rogue.difficulty);
         state.rogue.pendingTime -= 1;
       }
       state.rogue.timeBonus = bonus;
@@ -1525,8 +1608,13 @@
       deal();
     }
     function timePickLabel(round) {
-      const base = ROGUE_ROUNDS[round];
+      const impossible = state.rogue.difficulty === "impossible";
+      const base = rogueRoundsFor(state.rogue.difficulty)[round];
       const saved = state.rogue.pendingTime > 0;
+      if (impossible) {
+        if (!saved) return "⏱️ Extra time — +3 seconds on the " + base.timer + "s clock";
+        return "⏱️ Extra time — this clock is already boosted. Save another +3s for later";
+      }
       if (!base.timer) return saved
         ? "⏱️ Extra time — save another +8s for a clock round"
         : "⏱️ Extra time — save +8 seconds for the next clock round";
@@ -1536,15 +1624,19 @@
     function openRoguePick(round) {
       stopTimer();
       state.rogue.pickRound = round;
-      const base = ROGUE_ROUNDS[round];
+      const impossible = state.rogue.difficulty === "impossible";
+      const base = rogueRoundsFor(state.rogue.difficulty)[round];
       $("roguePickTitle").textContent = "Round " + (round + 1) + " of 5";
       $("roguePickLede").textContent = base.name + ". " + base.blurb + " Score so far: " + state.score + ". Hearts: " + (state.rogue.hearts > 0 ? "♥".repeat(state.rogue.hearts) : "none") + ".";
       $("pickTime").textContent = timePickLabel(round);
-      const full = state.rogue.hearts >= ROGUE_HEART_CAP;
-      $("pickHeart").disabled = full;
-      $("pickHeart").textContent = full
-        ? "❤️ Hearts are full (" + state.rogue.hearts + ")"
-        : "❤️ Extra heart — you can miss one more time";
+      $("pickHeart").style.display = impossible ? "none" : "";
+      if (!impossible) {
+        const full = state.rogue.hearts >= ROGUE_HEART_CAP;
+        $("pickHeart").disabled = full;
+        $("pickHeart").textContent = full
+          ? "❤️ Hearts are full (" + state.rogue.hearts + ")"
+          : "❤️ Extra heart — you can miss one more time";
+      }
       $("pickLetter").textContent = "🔤 First letter — show the first letter on every question this round";
       showScreen("roguePick");
     }
@@ -1552,7 +1644,8 @@
       if (!state.rogue || state.rogue.pickRound == null) return;
       const round = state.rogue.pickRound;
       state.rogue.pickRound = null;
-      if (kind==="heart" && state.rogue.hearts < ROGUE_HEART_CAP) state.rogue.hearts += 1;
+      const impossible = state.rogue.difficulty === "impossible";
+      if (kind==="heart" && !impossible && state.rogue.hearts < ROGUE_HEART_CAP) state.rogue.hearts += 1;
       else if (kind==="time") state.rogue.pendingTime += 1;
       else if (kind==="letter") state.rogue.pendingLetter = true;
       state.i = round * ROGUE_PER_ROUND;
@@ -1560,11 +1653,14 @@
       showScreen("game");
       deal();
     }
-    function startRogueRun(strict) {
-      const queue = buildRogueQueue(loadRogue().missWeights || {});
+    function startRogueRun(strict, difficulty) {
+      const mode = rogueDifficulty(difficulty != null ? difficulty : rogueSetup.difficulty);
+      const impossible = mode === "impossible";
+      const queue = buildRogueQueue(loadRogue().missWeights || {}, mode);
       state.rogue = {
         strict: !!strict,
-        hearts: ROGUE_HEARTS,
+        difficulty: mode,
+        hearts: impossible ? IMPOSSIBLE_HEARTS : ROGUE_HEARTS,
         round: -1,
         pendingTime: 0,
         pendingLetter: false,
@@ -1609,8 +1705,10 @@
         if (data.missWeights[code] <= 0) delete data.missWeights[code];
       });
       data.runs = data.runs || [];
+      const mode = rogueDifficulty(state.rogue.difficulty);
       data.runs.push({
         at: Date.now(),
+        difficulty: mode,
         score: state.score,
         asked,
         of: state.queue.length,
@@ -1624,6 +1722,7 @@
       state.rogue.finished = true;
       const perfect = reason==="clear" && state.score === asked && asked === state.queue.length;
       const entry = recordLeaderboardEntry({
+        difficulty: mode,
         score: state.score,
         asked,
         of: state.queue.length,
@@ -1640,7 +1739,7 @@
       $("endBoard").style.display = "";
       $("endSaved").classList.remove("hide");
       $("endSaved").textContent = entry
-        ? ("Saved on the leaderboard as " + entry.name + ".")
+        ? ("Saved on the " + (mode === "impossible" ? "Impossible" : "Normal") + " leaderboard as " + entry.name + ".")
         : "Couldn’t save this run on the leaderboard.";
       const bits = [];
       if (reason==="hearts" && asked < state.queue.length) bits.push("Stopped at question " + asked + " of " + state.queue.length + ". The score is how many you got right.");
@@ -1687,21 +1786,39 @@
       const data = loadRogue();
       if (!rogueSetup.ready) {
         rogueSetup.strict = !!data.strict;
+        rogueSetup.difficulty = loadRogueDifficulty();
         rogueSetup.ready = true;
       }
+      const impossible = rogueSetup.difficulty === "impossible";
+      $("rogueNormal").setAttribute("aria-pressed", String(!impossible));
+      $("rogueImpossible").setAttribute("aria-pressed", String(impossible));
+      $("rogueLede").textContent = impossible
+        ? "Thirty capitals, five rounds, all on the clock. You start with 2 hearts. Miss one and it comes back later. At the end you only review the ones you got wrong."
+        : "Thirty capitals, five rounds, each one harder. You have 3 hearts. Miss one and it comes back later. At the end you only review the ones you got wrong.";
+      const list = $("rogueRounds");
+      list.textContent = "";
+      ROGUE_ROUND_LINES[impossible ? "impossible" : "normal"].forEach((text) => list.appendChild(el("li", {}, text)));
+      $("rogueClose").disabled = false;
+      $("rogueStrict").disabled = false;
       $("rogueClose").setAttribute("aria-pressed", String(!rogueSetup.strict));
       $("rogueStrict").setAttribute("aria-pressed", String(!!rogueSetup.strict));
       const last = (data.runs || [])[data.runs.length - 1];
       const nMiss = Object.keys(data.missWeights || {}).length;
       const bits = [];
-      if (last) bits.push("Last run: " + last.score + "/" + last.asked + (last.reason==="hearts" ? ", out of hearts" : "") + ".");
+      if (last) bits.push("Last run (" + (rogueDifficulty(last.difficulty) === "impossible" ? "Impossible" : "Normal") + "): " + last.score + "/" + last.asked + (last.reason==="hearts" ? ", out of hearts" : "") + ".");
       if (nMiss) bits.push(nMiss + (nMiss===1 ? " capital weighs" : " capitals weigh") + " extra this time.");
+      if (impossible) bits.push("Impossible is on: hardest capitals, a clock from the start, one try, and 2 hearts.");
       bits.push(rogueSetup.strict
         ? "Strict spelling is on, so typos will not count."
         : "Close spellings count, the same as the rest of the game.");
       $("rogueBlurb").textContent = bits.join(" ");
       const nameInput = $("rogueName");
       if (nameInput && document.activeElement !== nameInput) nameInput.value = nameFieldValue(loadBoard().displayName);
+    }
+    function setRogueDifficulty(mode) {
+      rogueSetup.difficulty = saveRogueDifficulty(mode);
+      rogueSetup.ready = true;
+      renderRogueHome();
     }
     function setRogueStrict(on) {
       rogueSetup.strict = !!on;
@@ -1721,6 +1838,7 @@
     const ADMIN_USER = "admin";
     const ADMIN_PASS = "2026";
     let boardFrom = "home";
+    let boardMode = "normal";
     let adminUnlocked = false;
     let adminFlash = "";
 
@@ -1802,6 +1920,8 @@
       const scoreR = Math.max(0, Math.min(total, Math.round(score)));
       const askedR = Math.max(0, Math.min(total, Math.round(asked)));
       const hearts = Number(raw.hearts);
+      const difficulty = raw.difficulty === "impossible" ? "impossible" : "normal";
+      const heartCap = difficulty === "impossible" ? IMPOSSIBLE_HEART_CAP : ROGUE_HEART_CAP;
       const missed = [];
       const seenMiss = new Set();
       if (Array.isArray(raw.missed)) {
@@ -1822,7 +1942,8 @@
         asked: askedR,
         of: total,
         perfect: !!raw.perfect && scoreR === 30 && askedR === 30 && total === 30,
-        hearts: Number.isFinite(hearts) ? Math.max(0, Math.min(ROGUE_HEART_CAP, Math.round(hearts))) : 0,
+        hearts: Number.isFinite(hearts) ? Math.max(0, Math.min(heartCap, Math.round(hearts))) : 0,
+        difficulty,
         strict: !!raw.strict,
         at: Math.round(at),
         reason: raw.reason === "hearts" ? "hearts" : "clear",
@@ -1839,6 +1960,7 @@
         asked: entry.asked,
         of: entry.of,
         hearts: entry.hearts,
+        difficulty: entry.difficulty === "impossible" ? "impossible" : "normal",
         reason: entry.reason,
         strict: entry.strict,
         missed: entry.missed,
@@ -1937,8 +2059,12 @@
     function rankEntries(entries) {
       return entries.slice().sort(compareRuns).map((entry, index) => Object.assign({}, entry, { rank: index + 1 }));
     }
+    function entryMode(entry) {
+      return entry && entry.difficulty === "impossible" ? "impossible" : "normal";
+    }
     function runSummary(entry) {
       const bits = [];
+      bits.push(entryMode(entry) === "impossible" ? "Impossible" : "Normal");
       if (entry.perfect) bits.push("Perfect 30/30");
       if (entry.asked >= entry.of) bits.push("all " + entry.of + " questions");
       else bits.push("stopped at " + entry.asked + " of " + entry.of);
@@ -1961,20 +2087,27 @@
     }
     function renderLeaderboard() {
       const board = loadBoard();
+      const mode = boardMode === "impossible" ? "impossible" : "normal";
+      const label = mode === "impossible" ? "Impossible" : "Normal";
+      $("boardNormal").setAttribute("aria-pressed", String(mode === "normal"));
+      $("boardImpossible").setAttribute("aria-pressed", String(mode === "impossible"));
       const nameInput = $("boardName");
       if (nameInput && document.activeElement !== nameInput) nameInput.value = nameFieldValue(board.displayName);
       const back = $("boardBack");
       if (back) back.textContent = boardFrom === "end" ? "Back to results" : boardFrom === "rogue" ? "Back to Revision Run" : "Back";
       const box = $("boardList");
       box.textContent = "";
-      const ranked = rankEntries(board.entries);
-      const latest = latestEntry(board.entries);
+      const filtered = board.entries.filter((entry) => entryMode(entry) === mode);
+      const ranked = rankEntries(filtered);
+      const latest = latestEntry(filtered);
       const latestRanked = latest ? ranked.filter((entry) => entry.id === latest.id)[0] : null;
       if (!ranked.length) {
-        box.appendChild(el("p", { class: "mini" }, "No finished Revision Runs yet. Play one and it will land here, even if the hearts run out."));
+        box.appendChild(el("p", { class: "mini" }, mode === "impossible"
+          ? "No Impossible runs yet. On Revision Run, tap Impossible, then Start the 30."
+          : "No finished Normal runs yet. Play Revision Run on Normal and it will land here, even if the hearts run out."));
         return;
       }
-      box.appendChild(el("p", { class: "mini" }, ranked.length + (ranked.length === 1 ? " run saved on this computer." : " runs saved on this computer.")));
+      box.appendChild(el("p", { class: "mini" }, ranked.length + (ranked.length === 1 ? " " + label + " run saved on this computer." : " " + label + " runs saved on this computer.")));
       const top = ranked.slice(0, BOARD_SHOW);
       if (ranked.length > BOARD_SHOW) box.appendChild(el("p", { class: "lb-head" }, "Top " + BOARD_SHOW));
       const list = el("div", { class: "lb-list" });
@@ -1988,6 +2121,8 @@
     }
     function openBoard(from) {
       boardFrom = from || "home";
+      if (from === "end" && state.rogue) boardMode = entryMode(state.rogue);
+      else if (from === "rogue") boardMode = rogueSetup.difficulty === "impossible" ? "impossible" : "normal";
       showScreen("board");
       renderLeaderboard();
     }
@@ -2002,6 +2137,7 @@
           score: fields.score,
           asked: fields.asked,
           of: fields.of,
+          difficulty: fields.difficulty,
           hearts: fields.hearts,
           strict: fields.strict,
           at: Date.now(),
@@ -2130,7 +2266,7 @@
         el("h3", {}, "Review and mastery"),
         grid,
         el("p", { class: "mini" }, "Mastered means the capital was right on the first try, twice. The review list is capitals already practised that are not mastered yet. Extra weights are Revision Run misses that come up more often, up to 6. Resetting weights does not clear mastery, and this page does not give campaign stars."),
-        el("p", { class: "mini" }, "Next run spelling: " + (rogue.strict ? "strict spelling." : "close spellings count."))
+        el("p", { class: "mini" }, "Next run spelling: " + (rogue.strict ? "strict spelling." : "close spellings count.") + " Chosen Revision Run: " + (loadRogueDifficulty() === "impossible" ? "Impossible." : "Normal."))
       );
       const weights = Object.entries(rogue.missWeights || {});
       if (!weights.length) {
@@ -2173,14 +2309,24 @@
       const sec = el("section", { class: "admin-sec" });
       const board = loadBoard();
       const ranked = rankEntries(board.entries);
-      const latest = latestEntry(board.entries);
       sec.append(el("h3", {}, "Leaderboard"), el("p", { class: "mini" }, ranked.length
-        ? ("All " + ranked.length + (ranked.length === 1 ? " saved run" : " saved runs") + " on this computer, highest score first. The home leaderboard shows the top " + BOARD_SHOW + ".")
+        ? ("All " + ranked.length + (ranked.length === 1 ? " saved run" : " saved runs") + " on this computer. Normal and Impossible are ranked separately. A run with no mode counts as Normal. The home leaderboard shows the top " + BOARD_SHOW + " of the list you pick.")
         : "No leaderboard scores yet. A finished Revision Run, including one that runs out of hearts, is added automatically."));
-      if (ranked.length) {
+      ["normal", "impossible"].forEach((mode) => {
+        const label = mode === "impossible" ? "Impossible" : "Normal";
+        const subset = board.entries.filter((entry) => entryMode(entry) === mode);
+        sec.appendChild(el("p", { class: "label" }, label));
+        if (!subset.length) {
+          sec.appendChild(el("p", { class: "mini" }, "No " + label + " scores yet."));
+          return;
+        }
+        const modeRanked = rankEntries(subset);
+        const modeLatest = latestEntry(subset);
         const list = el("div", { class: "admin-scroll" });
-        ranked.forEach((entry) => list.appendChild(makeAdminRun(entry, latest ? latest.id : "")));
+        modeRanked.forEach((entry) => list.appendChild(makeAdminRun(entry, modeLatest ? modeLatest.id : "")));
         sec.appendChild(list);
+      });
+      if (ranked.length) {
         const clear = el("button", { type: "button", class: "soft danger" }, "Clear leaderboard");
         clear.addEventListener("click", () => {
           showConfirm(clear, "Remove every leaderboard score on this computer? Review weights and the campaign save stay.", "Yes, clear the board", () => {
@@ -2202,6 +2348,7 @@
       const perfect = clean.score === 30 && clean.asked === 30 && clean.of === 30 && clean.reason !== "hearts";
       wrap.appendChild(el("b", {}, clean.score + " right · " + clean.asked + " of " + clean.of + " · " + formatWhen(clean.at)));
       const bits = [];
+      bits.push(clean.difficulty === "impossible" ? "Impossible" : "Normal");
       if (perfect) bits.push("Perfect 30/30");
       else if (clean.reason === "hearts") bits.push("Out of hearts");
       else bits.push("Finished");
@@ -2421,7 +2568,7 @@
     $("practiceBack").addEventListener("click", ()=>{ renderHome(); showScreen("home"); });
     $("playBtn").addEventListener("click", ()=>startPractice());
     $("againBtn").addEventListener("click", ()=>{
-      if (state.rogue) startRogueRun(!!state.rogue.strict);
+      if (state.rogue) startRogueRun(!!state.rogue.strict, state.rogue.difficulty);
       else startPractice();
     });
     $("homeBtn").addEventListener("click", ()=>{
@@ -2447,13 +2594,18 @@
     });
     bindNameField($("boardName"));
     bindNameField($("rogueName"));
+    $("rogueNormal").addEventListener("click", ()=>setRogueDifficulty("normal"));
+    $("rogueImpossible").addEventListener("click", ()=>setRogueDifficulty("impossible"));
+    $("boardNormal").addEventListener("click", ()=>{ boardMode = "normal"; renderLeaderboard(); });
+    $("boardImpossible").addEventListener("click", ()=>{ boardMode = "impossible"; renderLeaderboard(); });
     $("rogueClose").addEventListener("click", ()=>setRogueStrict(false));
     $("rogueStrict").addEventListener("click", ()=>setRogueStrict(true));
     $("rogueStart").addEventListener("click", ()=>{
       const data = loadRogue();
       data.strict = !!rogueSetup.strict;
       saveRogue(data);
-      startRogueRun(!!rogueSetup.strict);
+      saveRogueDifficulty(rogueSetup.difficulty);
+      startRogueRun(!!rogueSetup.strict, rogueSetup.difficulty);
     });
     $("pickTime").addEventListener("click", ()=>chooseRoguePick("time"));
     $("pickHeart").addEventListener("click", ()=>chooseRoguePick("heart"));

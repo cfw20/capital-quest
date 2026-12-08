@@ -1,6 +1,6 @@
 # Capital Quest
 
-A kid-friendly game for learning world capitals. There is a 67-level campaign across five worlds, plus coins, gems, upgrades, and a shop. Every country still has a study card with a map, pronunciation, a memory hook, and a useful fact.
+A kid-friendly game for learning world capitals. There is a 67-level campaign across five worlds, plus coins, gems, upgrades, and a shop. Every place in the list has a study card with a map, pronunciation, a memory hook, and a useful fact.
 
 ## Play online
 
@@ -20,7 +20,8 @@ https://cfw20.github.io/capital-quest/
 - Spend coins and gems in **Shop & upgrades**. There are help items and bundles, ranked upgrades, themes, mascots, auras, card and map styles, titles, celebrations, and sound packs.
 - Beat a world’s boss to open a chest with bonus coins, gems, and an unlock.
 - **Free practice** is the old sandbox if you just want to revise a pack or region. Each question can use an optional timer — 30, 20, 14, or 10 seconds — and it is off by default. The clock starts when you answer, resets on the next question, and running out of time counts as a miss. The last choice is remembered on this computer.
-- **Revision Run** is a separate 30-question test practice: five rounds of six, each harder (no clock, then 20s, 14s, and 10s). You have 3 hearts. A miss comes back later in the same run, and the end screen reviews only what you got wrong. Close spellings count unless you turn on strict spelling. Its save is separate from the campaign.
+- **Packs** in Free practice: Starter (30), School (81, which includes the starter countries), Challenge (125), and the whole list (206 places). Challenge includes countries and 12 territories, such as Christmas Island, Greenland, and Hong Kong. Revision Run draws from the same list, so those territories can turn up in the harder rounds.
+- **Revision Run** is a separate 30-question test practice: five rounds of six, each harder (no clock, then 20s, 14s, and 10s). You have 3 hearts. A miss comes back later in the same run, and the end screen reviews only what you got wrong. Close spellings count unless you turn on strict spelling. Its save is separate from the campaign. Impossible uses that same spelling choice: it is harder because of the challenge capitals, a clock from the first round (14, 10, 8, 6, then 5 seconds), one try, and 2 hearts, with its scores on their own leaderboard list.
 - **Leaderboard** saves Revision Run scores on this browser, including runs that run out of hearts. The display name starts as Explorer. Rank is score, then how many of the 30 questions were asked, then the newer run. The list shows the top 20, plus the latest run if it is outside that list.
 
 Close spellings still count, except on strict levels (unless you have bought Lucky Pencil). Famous cities that aren’t the capital get a gentle hint. Your progress is saved in the browser.
