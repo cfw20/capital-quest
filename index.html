@@ -307,7 +307,6 @@
           <button class="chip" id="rogueClose" type="button" aria-pressed="true">Close spellings count</button>
           <button class="chip" id="rogueStrict" type="button" aria-pressed="false">Strict spelling</button>
         </div>
-        <p class="mini" id="rogueSpellNote"></p>
         <p class="label">Name on the leaderboard</p>
         <input class="wide" type="text" id="rogueName" maxlength="20" autocomplete="nickname" autocapitalize="words" spellcheck="false" placeholder="Explorer" aria-label="Name on the leaderboard" />
         <p class="mini" id="rogueNameHint">Finished runs use this name, including runs that run out of hearts. It stays Explorer until you type your own.</p>
@@ -453,7 +452,7 @@
       </div>
     </section>
 
-    <p class="footer-note">Close spellings still count, unless a level says otherwise, Revision Run is Impossible, or Revision Run is set to strict spelling. Famous cities that aren’t the capital get a gentle hint.</p>
+    <p class="footer-note">Close spellings still count, unless a level says otherwise or Revision Run is set to strict spelling. Famous cities that aren’t the capital get a gentle hint.</p>
   </div>
   <script src="data.js"></script>
   <script src="levels.js"></script>
@@ -1659,7 +1658,7 @@
       const impossible = mode === "impossible";
       const queue = buildRogueQueue(loadRogue().missWeights || {}, mode);
       state.rogue = {
-        strict: impossible ? true : !!strict,
+        strict: !!strict,
         difficulty: mode,
         hearts: impossible ? IMPOSSIBLE_HEARTS : ROGUE_HEARTS,
         round: -1,
@@ -1718,7 +1717,7 @@
         strict: !!state.rogue.strict,
         missed: Array.from(seen),
       });
-      if (mode !== "impossible") data.strict = !!state.rogue.strict;
+      data.strict = !!state.rogue.strict;
       saveRogue(data);
       state.rogue.finished = true;
       const perfect = reason==="clear" && state.score === asked && asked === state.queue.length;
@@ -1794,25 +1793,22 @@
       $("rogueNormal").setAttribute("aria-pressed", String(!impossible));
       $("rogueImpossible").setAttribute("aria-pressed", String(impossible));
       $("rogueLede").textContent = impossible
-        ? "Thirty capitals, five rounds, all on the clock. You start with 2 hearts. Miss one and it comes back later. At the end you only review the ones you got wrong. Spelling has to be exact."
+        ? "Thirty capitals, five rounds, all on the clock. You start with 2 hearts. Miss one and it comes back later. At the end you only review the ones you got wrong."
         : "Thirty capitals, five rounds, each one harder. You have 3 hearts. Miss one and it comes back later. At the end you only review the ones you got wrong.";
       const list = $("rogueRounds");
       list.textContent = "";
       ROGUE_ROUND_LINES[impossible ? "impossible" : "normal"].forEach((text) => list.appendChild(el("li", {}, text)));
-      $("rogueClose").disabled = impossible;
-      $("rogueStrict").disabled = impossible;
-      $("rogueClose").setAttribute("aria-pressed", String(!impossible && !rogueSetup.strict));
-      $("rogueStrict").setAttribute("aria-pressed", String(impossible || !!rogueSetup.strict));
-      $("rogueSpellNote").textContent = impossible
-        ? "Strict spelling is locked on for Impossible. Your Normal spelling choice is still saved."
-        : "";
+      $("rogueClose").disabled = false;
+      $("rogueStrict").disabled = false;
+      $("rogueClose").setAttribute("aria-pressed", String(!rogueSetup.strict));
+      $("rogueStrict").setAttribute("aria-pressed", String(!!rogueSetup.strict));
       const last = (data.runs || [])[data.runs.length - 1];
       const nMiss = Object.keys(data.missWeights || {}).length;
       const bits = [];
       if (last) bits.push("Last run (" + (rogueDifficulty(last.difficulty) === "impossible" ? "Impossible" : "Normal") + "): " + last.score + "/" + last.asked + (last.reason==="hearts" ? ", out of hearts" : "") + ".");
       if (nMiss) bits.push(nMiss + (nMiss===1 ? " capital weighs" : " capitals weigh") + " extra this time.");
-      if (impossible) bits.push("Impossible is on: exact spelling, hardest capitals, a clock from the start, one try, and 2 hearts.");
-      else bits.push(rogueSetup.strict
+      if (impossible) bits.push("Impossible is on: hardest capitals, a clock from the start, one try, and 2 hearts.");
+      bits.push(rogueSetup.strict
         ? "Strict spelling is on, so typos will not count."
         : "Close spellings count, the same as the rest of the game.");
       $("rogueBlurb").textContent = bits.join(" ");
@@ -1825,7 +1821,6 @@
       renderRogueHome();
     }
     function setRogueStrict(on) {
-      if (rogueSetup.difficulty === "impossible") return;
       rogueSetup.strict = !!on;
       rogueSetup.ready = true;
       const data = loadRogue();
@@ -2271,7 +2266,7 @@
         el("h3", {}, "Review and mastery"),
         grid,
         el("p", { class: "mini" }, "Mastered means the capital was right on the first try, twice. The review list is capitals already practised that are not mastered yet. Extra weights are Revision Run misses that come up more often, up to 6. Resetting weights does not clear mastery, and this page does not give campaign stars."),
-        el("p", { class: "mini" }, "Next Normal spelling: " + (rogue.strict ? "strict spelling." : "close spellings count.") + " Chosen Revision Run: " + (loadRogueDifficulty() === "impossible" ? "Impossible." : "Normal."))
+        el("p", { class: "mini" }, "Next run spelling: " + (rogue.strict ? "strict spelling." : "close spellings count.") + " Chosen Revision Run: " + (loadRogueDifficulty() === "impossible" ? "Impossible." : "Normal."))
       );
       const weights = Object.entries(rogue.missWeights || {});
       if (!weights.length) {
@@ -2607,7 +2602,7 @@
     $("rogueStrict").addEventListener("click", ()=>setRogueStrict(true));
     $("rogueStart").addEventListener("click", ()=>{
       const data = loadRogue();
-      if (rogueSetup.difficulty !== "impossible") data.strict = !!rogueSetup.strict;
+      data.strict = !!rogueSetup.strict;
       saveRogue(data);
       saveRogueDifficulty(rogueSetup.difficulty);
       startRogueRun(!!rogueSetup.strict, rogueSetup.difficulty);
