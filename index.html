@@ -199,6 +199,19 @@
     .admin-run-top button { flex: 0 0 auto; }
     .admin-run summary { cursor: pointer; font-weight: 800; margin-top: 6px; }
     .admin-miss { font-weight: 800; padding: 6px 0; border-bottom: 1px solid #eee4d4; }
+    .admin-sec, .admin-run { overflow-wrap: break-word; }
+    select.wide, textarea.wide {
+      display: block; width: 100%; margin: 0 0 8px;
+      font: 800 16px/1.35 Nunito, sans-serif; padding: 12px 14px;
+      border-radius: 14px; border: 2px solid #e6ddd0; outline: none;
+      color: var(--ink); background: #fff;
+    }
+    textarea.wide { min-height: 140px; resize: vertical; font-weight: 700; font-size: .92rem; }
+    select.wide:focus, textarea.wide:focus { border-color: var(--teal); box-shadow: 0 0 0 4px rgba(11,61,74,.12); }
+    .custom-actions { display: flex; flex-direction: column; gap: 6px; flex: 0 0 auto; }
+    #customPlaces input::placeholder, #customPlaces textarea::placeholder { color: #8aa0a6; font-weight: 700; }
+    #customPlaces .mini + .block-label, #customPlaces .block-label + .mini { margin-top: 2px; }
+    .admin-run.editing { box-shadow: 0 0 0 3px var(--gold); }
     .snap { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 10px; }
     .snap div { background: #f3fbf8; border-radius: 14px; padding: 8px 6px; text-align: center; }
     .snap b { display: block; font-family: Fredoka, Nunito, sans-serif; font-size: 1.35rem; color: var(--teal); }
@@ -355,12 +368,12 @@
             <div class="k">Capital</div>
             <div class="capname" id="capname"></div>
             <div class="sayrow">
-              <span class="say">Say it: “<span id="say"></span>”</span>
+              <span class="say" id="sayLine">Say it: “<span id="say"></span>”</span>
               <button class="hear" type="button" id="hearBtn">Hear it</button>
             </div>
           </div>
-          <div class="teach hook"><strong>💡 Remember it like this</strong><span id="hookText"></span></div>
-          <div class="teach fact"><strong>✨ A useful fact</strong><span id="factText"></span></div>
+          <div class="teach hook" id="hookBox"><strong>💡 Remember it like this</strong><span id="hookText"></span></div>
+          <div class="teach fact" id="factBox"><strong>✨ A useful fact</strong><span id="factText"></span></div>
           <div class="teach watch" id="watchBox"><strong>⚠️ Watch out</strong><span id="watchText"></span></div>
         </div>
         <div class="quiz-wrap" id="quizWrap">
@@ -472,20 +485,28 @@
     };
     const MODES = [{id:"learn", label:"Learn, then type"}, {id:"quiz", label:"Quiz only"}];
     function packSize(id) {
-      const list = window.CAPITALS || [];
+      const list = allPlaces();
       if (id === "starter") return list.filter((c) => c.pack === "starter").length;
       if (id === "school") return list.filter((c) => c.pack === "starter" || c.pack === "school").length;
       if (id === "challenge") return list.filter((c) => c.pack === "challenge").length;
       if (id === "all") return list.length;
       return 0;
     }
-    const PACKS = [
-      {id:"starter", label:"Starter pack (" + packSize("starter") + ")"},
-      {id:"school", label:"School pack (" + packSize("school") + ")"},
-      {id:"challenge", label:"Challenge pack (" + packSize("challenge") + ")"},
-      {id:"all", label:"Whole world (" + packSize("all") + ")"},
-      {id:"review", label:"My review list"},
-    ];
+    function packChoices() {
+      return [
+        {id:"starter", label:"Starter pack (" + packSize("starter") + ")"},
+        {id:"school", label:"School pack (" + packSize("school") + ")"},
+        {id:"challenge", label:"Challenge pack (" + packSize("challenge") + ")"},
+        {id:"all", label:"Whole world (" + packSize("all") + ")"},
+        {id:"review", label:"My review list"},
+      ];
+    }
+    function regionChoices() {
+      const items = REGIONS.slice();
+      if (allPlaces().some((c) => c.region === "Other")) items.push({id:"Other", label:"Other"});
+      else if (practice.region === "Other") practice.region = "all";
+      return items;
+    }
     const REGIONS = [
       {id:"all", label:"All regions"}, {id:"Africa", label:"Africa"}, {id:"Americas", label:"Americas"},
       {id:"Asia", label:"Asia"}, {id:"Europe", label:"Europe"}, {id:"Oceania", label:"Oceania"},
@@ -582,7 +603,10 @@
     function persist() { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); refreshHud(); }
 
     function byCode() {
-      const m = {}; (window.CAPITALS||[]).forEach((c) => { m[c.code] = c; }); return m;
+      const m = {};
+      (window.CAPITALS || []).forEach((c) => { m[c.code] = c; });
+      customPlacesForQuiz().forEach((c) => { if (!m[c.code]) m[c.code] = c; });
+      return m;
     }
     function totalLevels() { return (window.CAMPAIGN.worlds || []).reduce((n,w) => n + w.levels.length, 0); }
     function totalStars() { return Object.values(save.stars).reduce((a,b) => a+b, 0); }
@@ -808,8 +832,8 @@
         });
       };
       mk($("modes"), MODES, practice, "mode");
-      mk($("packs"), PACKS, practice, "pack");
-      mk($("regions"), REGIONS, practice, "region");
+      mk($("packs"), packChoices(), practice, "pack");
+      mk($("regions"), regionChoices(), practice, "region");
       mk($("counts"), COUNTS, practice, "count");
       mk($("timers"), PRACTICE_TIMERS, practice, "timer");
       $("timerNote").textContent = timerNote();
@@ -829,7 +853,7 @@
       if (practice.pack==="review") { const rec=masteryMap()[c.code]; return rec && rec.seen>0 && !isMastered(c.code); }
       return true;
     }
-    function pool() { return (window.CAPITALS||[]).filter((c)=> inPack(c) && (practice.region==="all"||c.region===practice.region)); }
+    function pool() { return allPlaces().filter((c)=> inPack(c) && (practice.region==="all"||c.region===practice.region)); }
     function showBest() {
       const list = pool(); const locked = list.filter((c)=>isMastered(c.code)).length;
       const n=list.length; const avail = practice.count==="All" ? n : Math.min(Number(practice.count), n);
@@ -862,8 +886,9 @@
       return allow;
     }
     function isCorrect(item, guess) {
-      const g=norm(guess); if(!g) return false;
-      return item.accept.some((ans) => { const a=norm(ans); if(!a) return false; if(g===a) return true; const allow=typoAllow(a); return allow && dist(g,a)<=allow; });
+      const g=norm(guess); if(!g || !item) return false;
+      const answers = Array.isArray(item.accept) && item.accept.length ? item.accept : [item.capital];
+      return answers.some((ans) => { const a=norm(ans); if(!a) return false; if(g===a) return true; const allow=typoAllow(a); return allow && dist(g,a)<=allow; });
     }
     function almostMsg(item, guess) {
       const g=norm(guess); for (const [k,msg] of Object.entries(item.almost||{})) if (norm(k)===g) return msg; return "";
@@ -871,29 +896,44 @@
     function shuffle(arr){ const a=arr.slice(); for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; }
 
     function current(){ return state.queue[state.i]; }
+    function mapPoint(c){
+      const lat=Number(c && c.lat), lng=Number(c && c.lng);
+      if(!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+      return { x: lng + 180, y: 90 - lat };
+    }
     function drawMap(item){
-      const svg=$("mapSvg"); svg.setAttribute("aria-label", item.name+" is in "+item.subregion);
+      const svg=$("mapSvg");
+      const placeLabel=textOrEmpty(item.subregion) || textOrEmpty(item.region) || "the world";
+      svg.setAttribute("aria-label", (textOrEmpty(item.name) || "This place")+" is in "+placeLabel);
       const pal=MAP_PAL[save.equipped.map]||MAP_PAL.classic;
       $("mapwrap").style.background=pal.wrap;
-      let dots=""; (window.CAPITALS||[]).forEach((c)=>{
-        const x=c.lng+180,y=90-c.lat; if(c.code===item.code) return;
+      let dots=""; allPlaces().forEach((c)=>{
+        const pt=mapPoint(c); if(!pt || c.code===item.code) return;
         const same=c.region===item.region;
-        dots += `<circle cx="${x}" cy="${y}" r="${same?1.8:1.15}" fill="${same?pal.same:pal.other}" opacity="${same?0.55:0.28}" />`;
+        dots += `<circle cx="${pt.x}" cy="${pt.y}" r="${same?1.8:1.15}" fill="${same?pal.same:pal.other}" opacity="${same?0.55:0.28}" />`;
       });
-      const x=item.lng+180,y=90-item.lat;
+      const here=mapPoint(item) || { x:180, y:90 };
       svg.innerHTML = `<rect width="360" height="180" fill="${pal.bg}"/>
         <g stroke="${pal.grid}" stroke-width="0.3" fill="none" opacity=".7">${[30,60,90,120,150].map((yy)=>`<line x1="0" y1="${yy}" x2="360" y2="${yy}"/>`).join("")}${[60,120,180,240,300].map((xx)=>`<line x1="${xx}" y1="0" x2="${xx}" y2="180"/>`).join("")}</g>
         ${dots}
-        <circle cx="${x}" cy="${y}" r="8" fill="none" stroke="${pal.ring}" stroke-width="2"><animate attributeName="r" values="6;12;6" dur="1.6s" repeatCount="indefinite"/><animate attributeName="opacity" values="1;0.2;1" dur="1.6s" repeatCount="indefinite"/></circle>
-        <circle cx="${x}" cy="${y}" r="4.2" fill="${pal.pin}" stroke="#fff" stroke-width="1.2"/>`;
-      $("mapcap").textContent=item.subregion;
+        <circle cx="${here.x}" cy="${here.y}" r="8" fill="none" stroke="${pal.ring}" stroke-width="2"><animate attributeName="r" values="6;12;6" dur="1.6s" repeatCount="indefinite"/><animate attributeName="opacity" values="1;0.2;1" dur="1.6s" repeatCount="indefinite"/></circle>
+        <circle cx="${here.x}" cy="${here.y}" r="4.2" fill="${pal.pin}" stroke="#fff" stroke-width="1.2"/>`;
+      $("mapcap").textContent=placeLabel;
+    }
+    function textOrEmpty(value){
+      if(value==null) return "";
+      return String(value);
     }
     function fillTeach(item){
-      $("flag").textContent=item.flag||"🌍"; $("country").textContent=item.name;
-      $("aka").textContent=item.aka&&item.aka.length?"Also called "+item.aka.join(", "):"";
-      $("where").textContent=item.where; $("capname").textContent=item.capital; $("say").textContent=item.say;
-      $("hookText").textContent=item.hook; $("factText").textContent=item.fact;
-      $("watchText").textContent=item.watch||""; $("watchBox").style.display=item.watch?"block":"none";
+      const say=textOrEmpty(item.say), hook=textOrEmpty(item.hook), fact=textOrEmpty(item.fact), watch=textOrEmpty(item.watch);
+      $("flag").textContent=textOrEmpty(item.flag)||"🌍"; $("country").textContent=textOrEmpty(item.name);
+      const aka=(item.aka||[]).map(textOrEmpty).filter(Boolean);
+      $("aka").textContent=aka.length?"Also called "+aka.join(", "):"";
+      $("where").textContent=textOrEmpty(item.where); $("capname").textContent=textOrEmpty(item.capital);       $("say").textContent=say;
+      $("sayLine").style.display=say?"":"none";
+      $("hookText").textContent=hook; $("hookBox").style.display=hook?"block":"none";
+      $("factText").textContent=fact; $("factBox").style.display=fact?"block":"none";
+      $("watchText").textContent=watch; $("watchBox").style.display=watch?"block":"none";
       drawMap(item);
     }
     function stopTimer(){
@@ -956,7 +996,7 @@
       state.phase=phase;
       const study=phase==="study", recall=phase==="recall";
       $("teachBlock").classList.toggle("hide", recall);
-      $("where").classList.toggle("hide", recall);
+      $("where").classList.toggle("hide", recall || !textOrEmpty($("where").textContent));
       $("quizWrap").classList.toggle("on", recall || phase==="practice");
       $("studyNextWrap").classList.toggle("on", study);
       $("nextWrap").classList.toggle("on", phase==="recap");
@@ -1104,7 +1144,8 @@
     }
     function onHint(){
       if(state.phase!=="recall") return;
-      const cap=current().capital; state.hints+=1; state.usedHelp=true;
+      const cap=textOrEmpty(current() && current().capital); if(!cap) return;
+      state.hints+=1; state.usedHelp=true;
       let text; if(state.hints===1) text="It starts with “"+cap[0].toUpperCase()+"”.";
       else if(state.hints===2) text="It starts with “"+cap.slice(0,Math.min(3,cap.length))+"”.";
       else text="Pattern: "+cap.replace(/[A-Za-zÀ-ÿ]/g,(ch,i)=> (i===0||/[\s'\u2019-]/.test(cap[i-1])?ch:"_"));
@@ -1248,11 +1289,13 @@
         state.missed.forEach(({item,guess})=>{
           if(seen.has(item.code)) return; seen.add(item.code);
           const d=document.createElement("details"); const sum=document.createElement("summary");
-          sum.textContent=item.flag+" "+item.name+" — "+item.capital;
+          sum.textContent=(item.flag||"🌍")+" "+textOrEmpty(item.name)+" — "+textOrEmpty(item.capital);
           const p=document.createElement("div");
           const you=document.createElement("div"); you.textContent=guess&&guess!=="(skipped)"&&guess!=="(time)"?"You tried: "+guess:(guess==="(time)"?"The clock ran out.":"You asked to see it.");
-          const hook=document.createElement("div"); hook.style.marginTop="6px"; hook.textContent="💡 "+item.hook;
-          p.append(you,hook); d.append(sum,p); box.append(d);
+          p.appendChild(you);
+          const hook=textOrEmpty(item.hook);
+          if(hook){ const line=document.createElement("div"); line.style.marginTop="6px"; line.textContent="💡 "+hook; p.appendChild(line); }
+          d.append(sum,p); box.append(d);
         });
         $("reviewBtn").style.display="block";
       } else $("reviewBtn").style.display="none";
@@ -1261,14 +1304,21 @@
 
     function renderList(){
       const q=($("listSearch").value||"").trim().toLowerCase();
-      const list=pool().filter((c)=>!q|| (c.name+" "+c.capital+" "+(c.aka||[]).join(" ")).toLowerCase().includes(q));
+      const list=pool().filter((c)=>!q|| (textOrEmpty(c.name)+" "+textOrEmpty(c.capital)+" "+(c.aka||[]).map(textOrEmpty).join(" ")).toLowerCase().includes(q));
       $("listTitle").textContent="Study list · "+list.length+" countries";
       const box=$("slist"); box.innerHTML="";
       list.forEach((c)=>{
         const d=document.createElement("details"); const sum=document.createElement("summary");
-        sum.textContent=(isMastered(c.code)?"★ ":"")+c.flag+" "+c.name+" — "+c.capital;
+        sum.textContent=(isMastered(c.code)?"★ ":"")+(c.flag||"🌍")+" "+textOrEmpty(c.name)+" — "+textOrEmpty(c.capital);
         const p=document.createElement("p"); p.style.whiteSpace="pre-wrap";
-        const bits=[c.where,"Say it: “"+c.say+"”","💡 "+c.hook,"✨ "+c.fact]; if(c.watch) bits.push("⚠️ "+c.watch);
+        const bits=[];
+        const where=textOrEmpty(c.where), say=textOrEmpty(c.say), hook=textOrEmpty(c.hook), fact=textOrEmpty(c.fact), watch=textOrEmpty(c.watch);
+        if(where) bits.push(where);
+        if(say) bits.push("Say it: “"+say+"”");
+        if(hook) bits.push("💡 "+hook);
+        if(fact) bits.push("✨ "+fact);
+        if(watch) bits.push("⚠️ "+watch);
+        if(!bits.length) bits.push(textOrEmpty(c.capital)||"Capital");
         p.textContent=bits.join("\n\n"); d.append(sum,p); box.append(d);
       });
     }
@@ -1326,7 +1376,8 @@
       const whisper = !!(!state.rogue && save.upgrades.whisper);
       const again = !!(state.rogue && state.rogue.reviews && state.rogue.reviews.has(item.code));
       const lead = again ? "Back again. " : "";
-      if (letter || whisper) return lead + "What’s the capital? It starts with “" + item.capital[0].toUpperCase() + "”.";
+      const initial = textOrEmpty(item.capital).charAt(0);
+      if ((letter || whisper) && initial) return lead + "What’s the capital? It starts with “" + initial.toUpperCase() + "”.";
       return lead + "What’s the capital?";
     }
     function rogueDifficulty(value) {
@@ -1457,7 +1508,7 @@
         let guard = 0;
         while (out.length < n && guard < 400) {
           guard += 1;
-          let avail = (window.CAPITALS || []).filter((c) => !used.has(c.code) && pred(c));
+          let avail = allPlaces().filter((c) => !used.has(c.code) && pred(c));
           if (!avail.length) break;
           const c = weightedPick(avail, (x) => impossible ? rogueWeightImpossible(x, round, missWeights) : rogueWeight(x, round, missWeights));
           used.add(c.code);
@@ -1761,7 +1812,7 @@
         lastGuess.forEach(({ item, guess }) => {
           const d = document.createElement("details");
           const sum = document.createElement("summary");
-          sum.textContent = item.flag + " " + item.name + " — " + item.capital;
+          sum.textContent = (item.flag || "🌍") + " " + textOrEmpty(item.name) + " — " + textOrEmpty(item.capital);
           const p = document.createElement("div");
           const you = document.createElement("div");
           if (guess==="(time)") you.textContent = "The clock ran out.";
@@ -1772,10 +1823,14 @@
           back.textContent = state.rogue.recovered.has(item.code)
             ? "It came back later and you got it. It will still show up more next run."
             : "This one will show up more on the next Revision Run.";
-          const hook = document.createElement("div");
-          hook.style.marginTop = "6px";
-          hook.textContent = "💡 " + item.hook;
-          p.append(you, back, hook);
+          p.append(you, back);
+          const hookText = textOrEmpty(item.hook);
+          if (hookText) {
+            const hook = document.createElement("div");
+            hook.style.marginTop = "6px";
+            hook.textContent = "💡 " + hookText;
+            p.appendChild(hook);
+          }
           d.append(sum, p);
           box.appendChild(d);
         });
@@ -2168,8 +2223,8 @@
     }
     function capitalLine(map, code) {
       const item = map[code];
-      if (!item) return code;
-      return item.flag + " " + item.name + " — " + item.capital;
+      if (!item) return code + " (not in the current list)";
+      return (item.flag || "🌍") + " " + textOrEmpty(item.name) + " — " + textOrEmpty(item.capital);
     }
     function masterySnapshot() {
       const memory = masteryMap();
@@ -2499,13 +2554,627 @@
       });
       sec.append(
         el("h3", {}, "Backup"),
-        el("p", { class: "mini" }, "The file holds the leaderboard and Revision Run review data. It does not include campaign coins, stars, or mastery."),
+        el("p", { class: "mini" }, "The file holds the leaderboard and Revision Run review data. It does not include campaign coins, stars, mastery, or custom places."),
         el("div", { class: "btnrow" }, exp, imp),
         file,
         note
       );
       return sec;
     }
+    // Custom places are saved in this browser only, apart from the campaign, Revision Run, and the leaderboard.
+    const CUSTOM_KEY = "cq-custom-places-v1";
+    const CUSTOM_PACKS = ["challenge", "school", "starter"];
+    const CUSTOM_REGIONS = ["Africa", "Americas", "Asia", "Europe", "Oceania", "Other"];
+    const REGION_POINT = {
+      Africa: [8, 20], Americas: [15, -75], Asia: [34, 100],
+      Europe: [50, 10], Oceania: [-18, 150], Other: [0, 0],
+    };
+    const REGION_PHRASE = {
+      Africa: "Africa", Americas: "the Americas", Asia: "Asia",
+      Europe: "Europe", Oceania: "Oceania", Other: "another part of the world",
+    };
+    let customPlacesCache = null;
+    let customEditing = "";
+
+    function cleanPlaceText(value, max) {
+      return String(value == null ? "" : value).replace(/[\u0000-\u001F\u007F]/g, "").replace(/\s+/g, " ").trim().slice(0, max);
+    }
+    function placeNameKey(value) {
+      return norm(cleanPlaceText(value, 80));
+    }
+    function builtInCodes() {
+      return new Set((window.CAPITALS || []).map((place) => place.code));
+    }
+    function builtInNameKeys() {
+      const keys = new Map();
+      (window.CAPITALS || []).forEach((place) => {
+        const own = placeNameKey(place.name);
+        if (own) keys.set(own, place.name);
+        (place.aka || []).forEach((alias) => {
+          const key = placeNameKey(alias);
+          if (key && !keys.has(key)) keys.set(key, place.name);
+        });
+      });
+      return keys;
+    }
+    function flagText(value) {
+      if (typeof value !== "string") return "";
+      const text = value.replace(/[\u0000-\u001F\u007F]/g, "").trim();
+      if (!text) return "";
+      return Array.from(text).slice(0, 8).join("");
+    }
+    function flagFromCode(code) {
+      if (!/^[A-Z]{2}$/.test(code)) return "";
+      const base = 0x1F1E6;
+      return String.fromCodePoint(base + code.charCodeAt(0) - 65, base + code.charCodeAt(1) - 65);
+    }
+    function generateCode(name, used) {
+      const words = String(name || "").normalize("NFD").replace(/\p{M}/gu, "").toUpperCase().split(/[^A-Z]+/).filter(Boolean);
+      const skip = new Set(["OF", "THE", "AND", "ISLAND", "ISLANDS", "TERRITORY", "TERRITORIES", "REPUBLIC", "STATE", "STATES"]);
+      const significant = words.filter((word) => !skip.has(word));
+      const basis = significant.length ? significant : words;
+      const letters = (basis.join("") || "PLACE").replace(/[^A-Z]/g, "");
+      const candidates = [];
+      if (basis.length >= 2 && basis[0][0] && basis[1][0]) candidates.push(basis[0][0] + basis[1][0]);
+      if (letters.length >= 2) candidates.push(letters.slice(0, 2));
+      for (let i = 1; i < letters.length; i++) candidates.push(letters[0] + letters[i]);
+      for (let i = 0; i < 26; i++) {
+        for (let j = 0; j < 26; j++) candidates.push(String.fromCharCode(65 + i) + String.fromCharCode(65 + j));
+      }
+      for (let i = 0; i < candidates.length; i++) {
+        const code = candidates[i];
+        if (/^[A-Z]{2}$/.test(code) && !used.has(code)) return code;
+      }
+      return "";
+    }
+    function acceptList(capital, extras) {
+      const accept = [];
+      const seen = new Set();
+      const add = (item) => {
+        const shown = cleanPlaceText(item, 60);
+        const key = norm(shown);
+        if (!shown || !key || seen.has(key) || accept.length >= 13) return;
+        seen.add(key);
+        accept.push(shown);
+      };
+      add(capital);
+      if (Array.isArray(extras)) extras.forEach(add);
+      if (!accept.length && capital) accept.push(cleanPlaceText(capital, 60) || "Capital");
+      return accept;
+    }
+    function shapeCustomPlace(raw, customCodes) {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+      const name = cleanPlaceText(raw.name, 60);
+      const capital = cleanPlaceText(raw.capital, 60);
+      if (name.length < 2 || capital.length < 2 || !placeNameKey(name) || !norm(capital)) return null;
+      let code = cleanPlaceText(raw.code, 8).toUpperCase();
+      const valid = /^[A-Z]{2}$/.test(code);
+      if (!valid || customCodes.has(code)) {
+        const used = new Set(builtInCodes());
+        customCodes.forEach((item) => used.add(item));
+        code = generateCode(name, used);
+        if (!code) return null;
+      }
+      customCodes.add(code);
+      return {
+        code,
+        name,
+        capital,
+        accept: acceptList(capital, raw.accept),
+        pack: CUSTOM_PACKS.includes(raw.pack) ? raw.pack : "challenge",
+        region: CUSTOM_REGIONS.includes(raw.region) ? raw.region : "Oceania",
+        flag: flagText(raw.flag) || flagFromCode(code) || "🏝️",
+        fact: cleanPlaceText(raw.fact, 240),
+        watch: cleanPlaceText(raw.watch, 180),
+      };
+    }
+    function copyPlace(place) {
+      return {
+        code: place.code,
+        name: place.name,
+        capital: place.capital,
+        accept: (place.accept || []).slice(),
+        pack: place.pack,
+        region: place.region,
+        flag: place.flag,
+        fact: place.fact || "",
+        watch: place.watch || "",
+      };
+    }
+    function rawPlaceMatches(raw, place) {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
+      const keys = ["code", "name", "capital", "pack", "region", "flag", "fact", "watch"];
+      for (let i = 0; i < keys.length; i++) {
+        if (raw[keys[i]] !== place[keys[i]]) return false;
+      }
+      const rawAccept = Array.isArray(raw.accept) ? raw.accept : [];
+      if (rawAccept.length !== place.accept.length) return false;
+      for (let i = 0; i < rawAccept.length; i++) if (rawAccept[i] !== place.accept[i]) return false;
+      return true;
+    }
+    function readCustomStorage() {
+      const empty = { places: [], dirty: false };
+      let text = null;
+      try { text = localStorage.getItem(CUSTOM_KEY); } catch (err) { return empty; }
+      if (!text) return empty;
+      let parsed;
+      try { parsed = JSON.parse(text); } catch (err) { return empty; }
+      const rows = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.places) ? parsed.places : null);
+      if (!rows) return { places: [], dirty: true };
+      const customCodes = new Set();
+      const places = [];
+      rows.forEach((row) => {
+        if (places.length >= 300) return;
+        const place = shapeCustomPlace(row, customCodes);
+        if (place) places.push(place);
+      });
+      let dirty = Array.isArray(parsed) || rows.length !== places.length;
+      if (!dirty) {
+        for (let i = 0; i < places.length; i++) {
+          if (!rawPlaceMatches(rows[i], places[i])) { dirty = true; break; }
+        }
+      }
+      return { places, dirty };
+    }
+    function loadCustomPlaces() {
+      if (!customPlacesCache) {
+        const read = readCustomStorage();
+        customPlacesCache = read.places;
+        if (read.dirty) {
+          try { localStorage.setItem(CUSTOM_KEY, JSON.stringify({ places: customPlacesCache.map(copyPlace) })); }
+          catch (err) { /* keep the in-memory list */ }
+        }
+      }
+      return customPlacesCache.map(copyPlace);
+    }
+    function refreshPlaceLabels() {
+      if (!$("packs") || !$("regions")) return;
+      renderChips();
+      if ($("bestLine")) showBest();
+    }
+    function saveCustomPlaces(list) {
+      const places = list.slice(0, 300).map(copyPlace);
+      try { localStorage.setItem(CUSTOM_KEY, JSON.stringify({ places })); }
+      catch (err) { return false; }
+      customPlacesCache = places.map(copyPlace);
+      refreshPlaceLabels();
+      return true;
+    }
+    function placeQuizBlocked(place) {
+      const list = loadCustomPlaces();
+      const key = placeNameKey(place.name);
+      if (builtInNameKeys().has(key)) return "Quizzes skip this until you rename it. It matches a built-in place.";
+      const first = list.find((item) => placeNameKey(item.name) === key);
+      if (first && first.code !== place.code) return "Quizzes skip this until you rename it. Another custom place uses this name.";
+      if (builtInCodes().has(place.code)) return "Quizzes skip this until you change the code. " + place.code + " belongs to a built-in place.";
+      return "";
+    }
+    function asQuizPlace(stored) {
+      const region = CUSTOM_REGIONS.includes(stored.region) ? stored.region : "Oceania";
+      const point = REGION_POINT[region] || REGION_POINT.Oceania;
+      const accept = acceptList(stored.capital, stored.accept);
+      const capital = accept[0] || stored.capital;
+      const phrase = REGION_PHRASE[region] || "Oceania";
+      return {
+        code: stored.code,
+        name: stored.name,
+        aka: [],
+        capital,
+        accept,
+        region,
+        subregion: region,
+        flag: stored.flag || "🏝️",
+        lat: point[0],
+        lng: point[1],
+        pack: CUSTOM_PACKS.includes(stored.pack) ? stored.pack : "challenge",
+        say: "",
+        hook: capital + " is the capital of " + stored.name + ".",
+        fact: cleanPlaceText(stored.fact, 240),
+        watch: cleanPlaceText(stored.watch, 180),
+        where: stored.name + " is in " + phrase + ".",
+        almost: {},
+        custom: true,
+      };
+    }
+    function customPlacesForQuiz() {
+      const names = new Set(builtInNameKeys().keys());
+      const codes = builtInCodes();
+      const out = [];
+      loadCustomPlaces().forEach((place) => {
+        const key = placeNameKey(place.name);
+        if (!key || names.has(key) || codes.has(place.code)) return;
+        names.add(key);
+        out.push(asQuizPlace(place));
+      });
+      return out;
+    }
+    function allPlaces() {
+      return (window.CAPITALS || []).concat(customPlacesForQuiz());
+    }
+    function forgetCustomStats(code) {
+      if (!code || builtInCodes().has(code)) return;
+      try {
+        const memory = masteryMap();
+        if (memory[code]) {
+          delete memory[code];
+          localStorage.setItem(MASTERY, JSON.stringify(memory));
+        }
+      } catch (err) { /* mastery can stay */ }
+      const data = loadRogue();
+      if (data.missWeights && data.missWeights[code]) {
+        delete data.missWeights[code];
+        saveRogue(data);
+      }
+    }
+    function moveCustomStats(from, to) {
+      if (!from || !to || from === to) return;
+      if (builtInCodes().has(from) || builtInCodes().has(to)) return;
+      try {
+        const memory = masteryMap();
+        if (memory[from]) {
+          if (!memory[to]) memory[to] = memory[from];
+          delete memory[from];
+          localStorage.setItem(MASTERY, JSON.stringify(memory));
+        }
+      } catch (err) { /* keep going */ }
+      const data = loadRogue();
+      if (data.missWeights && data.missWeights[from]) {
+        if (!data.missWeights[to]) data.missWeights[to] = data.missWeights[from];
+        delete data.missWeights[from];
+        saveRogue(data);
+      }
+    }
+    function readMark(raw) {
+      const text = String(raw == null ? "" : raw).replace(/[\u0000-\u001F\u007F]/g, "").trim();
+      if (!text) return { kind: "blank" };
+      if (/^[a-zA-Z]{2}$/.test(text)) return { kind: "code", code: text.toUpperCase() };
+      if (/^[a-zA-Z]+$/.test(text)) return { error: "Use two letters, such as FK, or paste a flag emoji." };
+      const flag = Array.from(text).slice(0, 8).join("");
+      if (!flag) return { kind: "blank" };
+      return { kind: "flag", flag };
+    }
+    function alternateText(place) {
+      const capitalKey = norm(place.capital);
+      return (place.accept || []).filter((item) => norm(item) && norm(item) !== capitalKey).join(", ");
+    }
+    function placeFromForm(input, editing) {
+      const name = cleanPlaceText(input.name, 60);
+      const capital = cleanPlaceText(input.capital, 60);
+      const nameKey = placeNameKey(name);
+      if (name.length < 2 || !nameKey) return { error: "Add a place name, such as Falkland Islands.", focus: "customName" };
+      if (capital.length < 2 || !norm(capital)) return { error: "Add a capital, such as Stanley.", focus: "customCapital" };
+      const builtNames = builtInNameKeys();
+      if (builtNames.has(nameKey)) {
+        return { error: name + " matches " + builtNames.get(nameKey) + ", which is already in the built-in list.", focus: "customName" };
+      }
+      const customs = loadCustomPlaces();
+      const editingCode = editing ? editing.code : "";
+      if (!editing && customs.length >= 300) return { error: "This browser already has 300 custom places.", focus: "customName" };
+      const nameClash = customs.find((place) => place.code !== editingCode && placeNameKey(place.name) === nameKey);
+      if (nameClash) return { error: name + " is already one of your custom places.", focus: "customName" };
+      const pack = CUSTOM_PACKS.includes(input.pack) ? input.pack : "challenge";
+      const region = CUSTOM_REGIONS.includes(input.region) ? input.region : "Oceania";
+      const mark = readMark(input.mark);
+      if (mark.error) return { error: mark.error, focus: "customMark" };
+      const used = new Set(builtInCodes());
+      customs.forEach((place) => { if (place.code !== editingCode) used.add(place.code); });
+      let code = "";
+      let flag = "";
+      if (mark.kind === "code") {
+        if (used.has(mark.code)) {
+          const builtIn = builtInCodes().has(mark.code);
+          return {
+            error: mark.code + (builtIn ? " belongs to a built-in place." : " is already used by one of your custom places.") + " Leave the box blank to pick a free code.",
+            focus: "customMark",
+          };
+        }
+        code = mark.code;
+        flag = flagFromCode(code) || "🏝️";
+      } else if (mark.kind === "flag") {
+        flag = mark.flag;
+        code = editing && editing.code && !used.has(editing.code) ? editing.code : "";
+      } else if (editing) {
+        code = editing.code && !used.has(editing.code) ? editing.code : "";
+        flag = editing.flag || flagFromCode(editing.code) || "🏝️";
+      } else flag = "🏝️";
+      if (!code) {
+        code = generateCode(name, used);
+        if (!code) return { error: "Couldn’t find a free code. Type a 2-letter code that isn’t taken.", focus: "customMark" };
+        if (!flag) flag = flagFromCode(code) || "🏝️";
+      }
+      const extras = String(input.accept || "").split(/[,;\n]/);
+      return {
+        place: {
+          code,
+          name,
+          capital,
+          accept: acceptList(capital, extras),
+          pack,
+          region,
+          flag,
+          fact: cleanPlaceText(input.fact, 240),
+          watch: cleanPlaceText(input.watch, 180),
+        },
+      };
+    }
+    function customExportPayload() {
+      return {
+        kind: "capital-quest-custom-places",
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        note: "Custom places from Capital Quest. This file does not include the campaign, leaderboard, or Revision Run data.",
+        places: loadCustomPlaces(),
+      };
+    }
+    function exportCustomJsonText() {
+      return JSON.stringify(customExportPayload(), null, 2);
+    }
+    function downloadCustomJson() {
+      const text = exportCustomJsonText();
+      try {
+        const blob = new Blob([text], { type: "application/json" });
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = "capital-quest-custom-places-" + new Date().toISOString().slice(0, 10) + ".json";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(link.href), 2500);
+        return text;
+      } catch (err) { return ""; }
+    }
+    function parseCustomImport(text) {
+      const rawText = String(text || "").replace(/^\uFEFF/, "").trim();
+      if (!rawText) return { error: "Paste JSON into the box, or choose a file." };
+      if (rawText.length > 400000) return { error: "That JSON is too large." };
+      let payload;
+      try { payload = JSON.parse(rawText); }
+      catch (err) { return { error: "That isn’t JSON this page can read." }; }
+      if (payload && payload.kind === "capital-quest-backup") return { error: "That file is a leaderboard backup, not custom places." };
+      if (payload && payload.kind && payload.kind !== "capital-quest-custom-places") return { error: "That file isn’t a custom places backup." };
+      if (payload && payload.kind === "capital-quest-custom-places" && payload.version != null && payload.version !== 1) {
+        return { error: "That custom places file isn’t a version this page can read." };
+      }
+      const rows = Array.isArray(payload) ? payload : (payload && Array.isArray(payload.places) ? payload.places : null);
+      if (!rows) return { error: "That file has no custom places list." };
+      if (rows.length > 300) return { error: "That file has too many places." };
+      const customCodes = new Set();
+      const names = new Set(builtInNameKeys().keys());
+      const places = [];
+      let skipped = 0;
+      rows.forEach((row) => {
+        if (!row || typeof row !== "object" || Array.isArray(row)) { skipped += 1; return; }
+        const key = placeNameKey(row.name);
+        if (!key || names.has(key)) { skipped += 1; return; }
+        let source = row;
+        const requested = cleanPlaceText(row.code, 8).toUpperCase();
+        if (builtInCodes().has(requested)) source = Object.assign({}, row, { code: "" });
+        const place = shapeCustomPlace(source, customCodes);
+        if (!place || builtInCodes().has(place.code) || names.has(placeNameKey(place.name))) { skipped += 1; return; }
+        names.add(placeNameKey(place.name));
+        places.push(place);
+      });
+      if (!places.length) return { error: "Nothing in that file could be added. Names that match the built-in list are left out." };
+      return { places, skipped };
+    }
+    function replaceCustomPlaces(next) {
+      const previous = loadCustomPlaces();
+      if (!saveCustomPlaces(next)) return false;
+      const keep = new Set(next.map((place) => place.code));
+      previous.forEach((place) => { if (!keep.has(place.code)) forgetCustomStats(place.code); });
+      return true;
+    }
+    function blockField(label, control) {
+      const wrap = el("label", { class: "block-label" }, el("span", {}, label));
+      wrap.appendChild(control);
+      return wrap;
+    }
+    function textField(id, label, opts) {
+      const input = el("input", {
+        class: "wide", type: "text", id, name: opts.field, maxlength: String(opts.max || 60),
+        autocomplete: "off", autocapitalize: opts.cap || "off", spellcheck: "false",
+        placeholder: opts.placeholder || "", "aria-label": label,
+      });
+      input.value = opts.value || "";
+      return blockField(label, input);
+    }
+    function selectField(id, label, options, value) {
+      const select = el("select", { class: "wide", id, name: id, "aria-label": label });
+      options.forEach((opt) => select.appendChild(el("option", { value: opt[0] }, opt[1])));
+      select.value = value;
+      return blockField(label, select);
+    }
+    function setCustomNote(node, text, bad) {
+      if (!node) return;
+      node.textContent = text || "";
+      node.style.color = bad ? "var(--coral)" : "";
+    }
+    function askCustomImport(text, anchor, note, details) {
+      if (details) details.open = true;
+      const parsed = parseCustomImport(text);
+      if (parsed.error) { setCustomNote(note, parsed.error, true); return; }
+      const count = parsed.places.length;
+      const skip = parsed.skipped ? (" " + parsed.skipped + (parsed.skipped === 1 ? " row was left out." : " rows were left out.")) : "";
+      showConfirm(anchor, "Replace this browser’s custom places with " + count + (count === 1 ? " place" : " places") + " from this JSON?" + skip + " Built-in countries, the campaign, and the leaderboard stay.", "Yes, import", () => {
+        if (!replaceCustomPlaces(parsed.places)) {
+          adminFlash = "Couldn’t save the imported places.";
+          renderAdmin();
+          return;
+        }
+        customEditing = "";
+        adminFlash = "Imported " + count + (count === 1 ? " custom place." : " custom places.") + (parsed.skipped ? (" Left out " + parsed.skipped + ".") : "");
+        renderAdmin();
+      });
+    }
+    function buildCustomPlacesSection() {
+      const editingPlace = customEditing ? (loadCustomPlaces().find((place) => place.code === customEditing) || null) : null;
+      if (customEditing && !editingPlace) customEditing = "";
+      const customs = loadCustomPlaces();
+      const quizTotal = allPlaces().length;
+      const builtinTotal = (window.CAPITALS || []).length;
+      const sec = el("section", { class: "admin-sec", id: "customPlaces" });
+      const form = el("form", { id: "customPlaceForm", autocomplete: "off" });
+      const error = el("p", { class: "mini", id: "customPlaceError", "aria-live": "polite" }, "");
+      form.append(
+        editingPlace ? el("p", { class: "mini ink" }, "Editing " + editingPlace.name + ". Code " + editingPlace.code + " stays unless you type a new 2-letter code.") : el("p", { class: "mini" }, "The name and capital are required. Leave the rest blank if you like."),
+        textField("customName", "Place name (required)", { field: "cq-place-name", max: 60, cap: "words", placeholder: "e.g. Falkland Islands", value: editingPlace ? editingPlace.name : "" }),
+        textField("customCapital", "Capital (required)", { field: "cq-capital", max: 60, cap: "words", placeholder: "e.g. Stanley", value: editingPlace ? editingPlace.capital : "" }),
+        selectField("customPack", "Pack", [["challenge", "Challenge"], ["school", "School"], ["starter", "Starter"]], editingPlace ? editingPlace.pack : "challenge"),
+        el("p", { class: "mini" }, "Challenge is the usual home for islands and territories. School already includes every starter country."),
+        selectField("customRegion", "Region", [
+          ["", "Leave blank (Oceania)"],
+          ["Africa", "Africa"], ["Americas", "Americas"], ["Asia", "Asia"],
+          ["Europe", "Europe"], ["Oceania", "Oceania"], ["Other", "Other"],
+        ], editingPlace && editingPlace.region !== "Oceania" ? editingPlace.region : (editingPlace ? "Oceania" : "")),
+        textField("customAccept", "Alternate accepted answers", { field: "cq-accept", max: 400, placeholder: "e.g. Port Stanley", value: editingPlace ? alternateText(editingPlace) : "" }),
+        el("p", { class: "mini" }, "Optional. Separate spellings or extra names with commas."),
+        textField("customMark", "Flag emoji or 2-letter code", { field: "cq-flag", max: 32, placeholder: "e.g. FK", value: editingPlace ? (editingPlace.flag || "") : "" }),
+        el("p", { class: "mini" }, editingPlace
+          ? "Leave this blank to keep the current flag and code. Two letters, such as FK, set both the code and its flag."
+          : "Leave this blank for an island flag and a free code that won’t collide with another card."),
+        textField("customFact", "Short fact", { field: "cq-fact", max: 240, cap: "sentences", placeholder: "Optional", value: editingPlace ? editingPlace.fact : "" }),
+        textField("customWatch", "Watch-out note", { field: "cq-watch", max: 180, cap: "sentences", placeholder: "Optional", value: editingPlace ? editingPlace.watch : "" })
+      );
+      const saveBtn = el("button", { class: "primary", type: "submit" }, editingPlace ? "Save changes" : "Add place");
+      const actions = el("div", { class: "btnrow" }, saveBtn);
+      if (editingPlace) {
+        const cancel = el("button", { type: "button", class: "soft" }, "Cancel");
+        cancel.addEventListener("click", () => { customEditing = ""; renderAdmin(); });
+        actions.appendChild(cancel);
+      }
+      form.append(actions, error);
+      form.addEventListener("submit", (ev) => {
+        ev.preventDefault();
+        const result = placeFromForm({
+          name: $("customName").value,
+          capital: $("customCapital").value,
+          pack: $("customPack").value,
+          region: $("customRegion").value,
+          accept: $("customAccept").value,
+          mark: $("customMark").value,
+          fact: $("customFact").value,
+          watch: $("customWatch").value,
+        }, editingPlace);
+        if (result.error) {
+          setCustomNote(error, result.error, true);
+          const field = result.focus ? $(result.focus) : null;
+          if (field) field.focus();
+          return;
+        }
+        const list = loadCustomPlaces();
+        const index = editingPlace ? list.findIndex((place) => place.code === editingPlace.code) : -1;
+        if (index >= 0) list[index] = result.place;
+        else list.push(result.place);
+        if (!saveCustomPlaces(list)) {
+          setCustomNote(error, "Couldn’t save in this browser.", true);
+          return;
+        }
+        if (index >= 0 && editingPlace.code !== result.place.code) moveCustomStats(editingPlace.code, result.place.code);
+        customEditing = "";
+        adminFlash = (index >= 0 ? "Updated " : "Added ") + result.place.name + ".";
+        renderAdmin();
+      });
+      const listWrap = el("div", { class: "admin-scroll" });
+      if (!customs.length) listWrap.appendChild(el("p", { class: "mini" }, "No custom places yet."));
+      customs.slice().sort((a, b) => a.name.localeCompare(b.name) || a.code.localeCompare(b.code)).forEach((place) => {
+        const wrap = el("div", { class: "admin-run" + (editingPlace && editingPlace.code === place.code ? " editing" : "") });
+        const title = el("div", {}, el("b", {}, (place.flag || "🏝️") + " " + place.name + " — " + place.capital));
+        const packWord = place.pack === "starter" ? "Starter" : place.pack === "school" ? "School" : "Challenge";
+        const meta = [packWord, place.region || "Oceania", "code " + place.code];
+        const extras = (place.accept || []).filter((item) => norm(item) && norm(item) !== norm(place.capital));
+        if (extras.length) meta.push("also accepts " + extras.join(", "));
+        title.appendChild(el("div", { class: "mini" }, meta.join(" · ")));
+        if (place.fact) title.appendChild(el("div", { class: "mini" }, "Fact: " + place.fact));
+        if (place.watch) title.appendChild(el("div", { class: "mini" }, "Watch out: " + place.watch));
+        const blocked = placeQuizBlocked(place);
+        if (blocked) title.appendChild(el("div", { class: "mini" }, blocked));
+        const edit = el("button", { type: "button", class: "soft" }, "Edit");
+        const remove = el("button", { type: "button", class: "soft danger" }, "Remove");
+        edit.addEventListener("click", () => { customEditing = place.code; renderAdmin(); });
+        remove.addEventListener("click", () => {
+          showConfirm(wrap, "Remove " + place.name + " (" + place.capital + ") from quizzes on this browser? Campaign progress and leaderboard scores stay.", "Yes, remove", () => {
+            const next = loadCustomPlaces().filter((item) => item.code !== place.code);
+            if (!saveCustomPlaces(next)) { adminFlash = "Couldn’t remove that place."; renderAdmin(); return; }
+            forgetCustomStats(place.code);
+            if (customEditing === place.code) customEditing = "";
+            adminFlash = "Removed " + place.name + ".";
+            renderAdmin();
+          });
+        });
+        const top = el("div", { class: "admin-run-top" }, title, el("div", { class: "custom-actions" }, edit, remove));
+        wrap.appendChild(top);
+        listWrap.appendChild(wrap);
+      });
+      const jsonDetails = el("details", { class: "admin-run" });
+      const jsonNote = el("p", { class: "mini", id: "customJsonNote", "aria-live": "polite" }, "");
+      const jsonArea = el("textarea", {
+        class: "wide", id: "customJson", spellcheck: "false", autocomplete: "off",
+        "aria-label": "Custom places JSON", placeholder: "Paste custom places JSON here",
+      });
+      const file = el("input", { type: "file", id: "customPlaceFile", accept: "application/json,.json", class: "hide", "aria-label": "Custom places JSON file" });
+      const copyBtn = el("button", { type: "button", class: "soft" }, "Copy JSON");
+      const downloadBtn = el("button", { type: "button", class: "soft" }, "Download JSON");
+      const fileBtn = el("button", { type: "button", class: "soft" }, "Import a file");
+      const applyBtn = el("button", { type: "button", class: "soft" }, "Apply pasted JSON");
+      const showJson = (text) => { jsonDetails.open = true; jsonArea.value = text; };
+      copyBtn.addEventListener("click", () => {
+        const text = exportCustomJsonText();
+        showJson(text);
+        const finish = (ok) => setCustomNote(jsonNote, ok ? "JSON copied. It includes only custom places." : "JSON is in the box. Select it and copy.", false);
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(() => finish(true), () => { jsonArea.focus(); jsonArea.select(); finish(false); });
+        else { jsonArea.focus(); jsonArea.select(); finish(false); }
+      });
+      downloadBtn.addEventListener("click", () => {
+        const text = downloadCustomJson();
+        if (!text) { jsonDetails.open = true; setCustomNote(jsonNote, "Couldn’t download the JSON.", true); return; }
+        showJson(text);
+        setCustomNote(jsonNote, "JSON downloaded. It includes only custom places.", false);
+      });
+      fileBtn.addEventListener("click", () => file.click());
+      file.addEventListener("change", () => {
+        const chosen = file.files && file.files[0];
+        file.value = "";
+        if (!chosen) return;
+        jsonDetails.open = true;
+        if (chosen.size > 400000) { setCustomNote(jsonNote, "That file is too large.", true); return; }
+        const reader = new FileReader();
+        reader.onerror = () => setCustomNote(jsonNote, "Couldn’t read that file.", true);
+        reader.onload = () => {
+          jsonArea.value = String(reader.result || "");
+          askCustomImport(jsonArea.value, fileBtn, jsonNote, jsonDetails);
+        };
+        reader.readAsText(chosen);
+      });
+      applyBtn.addEventListener("click", () => askCustomImport(jsonArea.value, applyBtn, jsonNote, jsonDetails));
+      jsonDetails.append(
+        el("summary", {}, "Export or import JSON"),
+        el("p", { class: "mini" }, "Copy, download, or paste JSON to move these places to another browser. Importing replaces the custom places on this browser."),
+        jsonArea,
+        el("div", { class: "btnrow" }, copyBtn, downloadBtn, fileBtn, applyBtn),
+        file,
+        jsonNote
+      );
+      const countLine = customs.length
+        ? (customs.length + (customs.length === 1 ? " custom place" : " custom places") + " saved in this browser. Quizzes can draw from " + quizTotal + " places (" + builtinTotal + " built in).")
+        : ("No custom places yet. Quizzes are using the " + builtinTotal + " built-in places.");
+      sec.append(
+        el("h3", {}, "Custom places"),
+        el("p", { class: "mini" }, "Custom places are saved in this browser. You can export or import JSON to back them up or copy them to another browser or device. They stay separate from campaign progress, Revision Run, and the leaderboard."),
+        el("p", { class: "mini" }, "New places join Free practice and Revision Run right away, in the pack you choose and in the whole list. Campaign levels keep the built-in list. Removing a place leaves old scores alone and drops it from future quizzes."),
+        el("p", { class: "mini ink", id: "customPlaceCount" }, countLine),
+        form,
+        listWrap,
+        jsonDetails
+      );
+      if (editingPlace) {
+        setTimeout(() => {
+          const node = $("customPlaceForm");
+          if (node) node.scrollIntoView({ block: "start" });
+        }, 0);
+      }
+      return sec;
+    }
+
     function buildAdminTools() {
       const root = el("div");
       if (adminFlash) {
@@ -2514,6 +3183,7 @@
       }
       root.append(
         el("p", { class: "honesty" }, "Nothing here changes campaign coins, stars, gems, or the shop. This sign-in is only a kid-lock on a public page, not real security."),
+        buildCustomPlacesSection(),
         buildNameSection(),
         buildSnapshotSection(),
         buildBoardAdminSection(),
