@@ -1,5 +1,6 @@
 /* Interactive Natural Earth globe for Capital Quest.
-   Draws country fills, crisp border ribbons, and a pulsing pin.
+   Country fills and borders are painted onto one equirectangular canvas
+   and wrapped on a sphere, so coastlines stay solid and continuous.
    Loaded as a classic script after vendor/three.min.js and assets/world.js. */
 (function () {
   "use strict";
@@ -20,8 +21,9 @@
   const THREE = window.THREE;
   const RAD = Math.PI / 180;
   const FOV = 34;
-  const MIN_DIST = 1.06;
+  const MIN_DIST = 1.34;
   const MAX_DIST = 3.2;
+  const PIN_R = 1.006;
   const X_AXIS = new THREE.Vector3(1, 0, 0);
   const Y_AXIS = new THREE.Vector3(0, 1, 0);
   const UP = new THREE.Vector3(0, 1, 0);
@@ -42,15 +44,17 @@
   let frames = 0;
   let lastTick = 0;
   let renderer, scene, camera, globe, canvas, wrap;
-  let oceanMat, landMat, atmoMat, gridMat, borderMat, glowMat, hiBorderMat, hiMat;
-  let landColors, landRanges, colorAttr;
-  let highlightMesh, glowMesh, hiBorderMesh, pinRoot, haloA, haloB, headMat, stemMat, outlineMat;
+  let mapMat, atmoMat, pinRoot, haloA, haloB, headMat, stemMat, outlineMat;
+  let mapTex, compCanvas, compCtx;
+  let mapW = 4096;
+  let mapH = 2048;
   let decoded;
   try { decoded = decodeWorld(window.CQ_WORLD_B64); }
   catch (err) { stub(); return; }
   let byCode = decoded.map;
   let features = decoded.list;
-  let paintKey = "";
+  const baseCache = new Map();
+  let baseKey = "";
   let anim = null;
   let dragging = false;
   let pointerId = null;
@@ -58,10 +62,6 @@
   let velX = 0, velY = 0;
   let clock = 0;
   const reduceMotion = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-
-  function lum(color) {
-    return 0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b;
-  }
 
   function decodeWorld(b64) {
     const raw = Uint8Array.from(atob(b64), function (ch) { return ch.charCodeAt(0); });
@@ -82,8 +82,7 @@
       const coords = new Int16Array(vc * 2);
       for (let i = 0; i < coords.length; i++) { coords[i] = view.getInt16(o, true); o += 2; }
       const ic = view.getUint32(o, true); o += 4;
-      const indices = new Uint32Array(ic);
-      for (let i = 0; i < ic; i++) { indices[i] = view.getUint16(o, true); o += 2; }
+      o += ic * 2;
       const rc = view.getUint16(o, true); o += 2;
       const rings = new Array(rc);
       for (let i = 0; i < rc; i++) {
@@ -122,7 +121,7 @@
         poly.centroidLat = cy / n;
         poly.area = Math.abs(area / 2);
       }
-      const feat = { code: code, ll: ll, indices: indices, rings: rings, polys: polys };
+      const feat = { code: code, ll: ll, rings: rings, polys: polys };
       list.push(feat);
       if (code) map.set(code, feat);
     }
@@ -130,8 +129,280 @@
     return { list: list, map: map };
   }
 
-  function llOf(feat, i) {
-    return [feat.ll[i * 2], feat.ll[i * 2 + 1]];
+  function srgbLum(hex) {
+    const n = new THREE.Color(hex).getHex();
+    const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+    return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  }
+
+  function cssOf(hex) {
+    return new THREE.Color(hex).getStyle();
+  }
+
+  function mixCss(a, b, t) {
+    return new THREE.Color(a).lerp(new THREE.Color(b), t).getStyle();
+  }
+
+  function landCss(pal) {
+    const oceanL = srgbLum(pal.bg || "#cfe8ea");
+    const other = pal.other || "#5a7c82";
+    const same = pal.same || "#0b3d4a";
+    const otherL = srgbLum(other);
+    const sameL = srgbLum(same);
+    if (oceanL >= 0.55) {
+      if (otherL > 0.28 && otherL < 0.75) return cssOf(other);
+      return mixCss(other, "#5d8088", 0.55);
+    }
+    if (sameL > 0.4 && sameL < 0.92) return mixCss(other, same, 0.72);
+    if (otherL > 0.22) return cssOf(other);
+    return mixCss(other, "#cfe8e4", 0.5);
+  }
+
+  function borderCss(land) {
+    return srgbLum(land) > 0.42 ? "#102830" : "#f4fff8";
+  }
+
+  function xOf(lng) { return (lng + 180) / 360 * mapW; }
+  function yOf(lat) { return (90 - lat) / 180 * mapH; }
+
+  function cutBoundary(a, b) {
+    const lo = Math.min(a, b);
+    const hi = Math.max(a, b);
+    const k = Math.ceil((lo - 180) / 360);
+    const boundary = 180 + 360 * k;
+    if (boundary > lo + 1e-6 && boundary < hi - 1e-6) return boundary;
+    return null;
+  }
+
+  function snapEdge(boundary, side) {
+    let x = boundary + side * 0.001;
+    while (x <= -180) x += 360;
+    while (x > 180) x -= 360;
+    return x >= 0 ? 180 : -180;
+  }
+
+  function snapInside(lng) {
+    let x = lng;
+    // (-180, 180] so the antimeridian is one edge, not a split between -180 and 180.
+    while (x <= -180) x += 360;
+    while (x > 180) x -= 360;
+    return x;
+  }
+
+  function ringPoints(feat, ring) {
+    const pts = new Array(ring.count);
+    for (let i = 0; i < ring.count; i++) {
+      const j = ring.start + i;
+      pts[i] = [feat.ll[j * 2], feat.ll[j * 2 + 1]];
+    }
+    return pts;
+  }
+
+  function seamLng(lng) {
+    return Math.abs(Math.abs(lng % 360) - 180) < 1e-3;
+  }
+
+  function forPieces(pts, fn) {
+    const n = pts.length;
+    if (n < 3) return;
+    const cont = new Array(n + 1);
+    const lat = new Array(n + 1);
+    cont[0] = pts[0][0];
+    lat[0] = pts[0][1];
+    for (let i = 1; i <= n; i++) {
+      const p = pts[i % n];
+      let lng = p[0];
+      while (lng - cont[i - 1] > 180) lng -= 360;
+      while (cont[i - 1] - lng > 180) lng += 360;
+      cont[i] = lng;
+      lat[i] = p[1];
+    }
+    function sideOf(lng) {
+      if (seamLng(lng)) return 0;
+      return snapInside(lng) >= 0 ? 1 : -1;
+    }
+    function nonSeamSide(index, dir) {
+      for (let k = 1; k < n; k++) {
+        const j = ((index + dir * k) % n + n) % n;
+        const s = sideOf(cont[j]);
+        if (s) return s;
+      }
+      return 1;
+    }
+    const cutV = new Array(n).fill(false);
+    for (let i = 0; i < n; i++) {
+      if (!seamLng(cont[i])) continue;
+      if (nonSeamSide(i, -1) !== nonSeamSide(i, 1)) cutV[i] = true;
+    }
+    function strictCut(i) {
+      const a = cont[i], b = cont[i + 1];
+      const boundary = cutBoundary(a, b);
+      if (boundary == null || Math.abs(boundary - a) <= 1e-4 || Math.abs(boundary - b) <= 1e-4) return null;
+      const t = (boundary - a) / (b - a);
+      const east = b > a;
+      return {
+        outLng: snapEdge(boundary, east ? -1 : 1),
+        inLng: snapEdge(boundary, east ? 1 : -1),
+        lat: lat[i] + (lat[i + 1] - lat[i]) * t,
+      };
+    }
+    function dispVertex(i, hint) {
+      if (seamLng(cont[i])) {
+        const s = nonSeamSide(i % n, -1) || hint || 1;
+        return s > 0 ? 180 : -180;
+      }
+      return snapInside(cont[i]);
+    }
+    let any = cutV.some(Boolean);
+    if (!any) {
+      for (let i = 0; i < n; i++) if (strictCut(i)) { any = true; break; }
+    }
+    if (!any) {
+      const piece = new Array(n + 1);
+      for (let i = 0; i < n; i++) piece[i] = [dispVertex(i, 1), lat[i]];
+      piece[n] = piece[0];
+      fn(piece);
+      return;
+    }
+    let startSeg = 0;
+    for (let i = 0; i < n; i++) {
+      if (strictCut(i) || cutV[(i + 1) % n]) { startSeg = i; break; }
+    }
+    let piece = [];
+    function flush() {
+      if (piece.length > 1) fn(piece);
+      piece = [];
+    }
+    function add(x, y) { piece.push([x, y]); }
+    for (let k = 0; k < n; k++) {
+      const i = (startSeg + k) % n;
+      const sc = strictCut(i);
+      const vNext = (i + 1) % n;
+      if (k === 0) {
+        if (sc) add(sc.inLng, sc.lat);
+        else add(sideOf(cont[i]) > 0 ? -180 : 180, lat[vNext]);
+        if (!cutV[vNext]) add(dispVertex(vNext, piece[0][0]), lat[vNext]);
+        continue;
+      }
+      if (sc) {
+        add(sc.outLng, sc.lat);
+        flush();
+        add(sc.inLng, sc.lat);
+        if (!cutV[vNext]) add(dispVertex(vNext, sc.inLng), lat[vNext]);
+        continue;
+      }
+      if (cutV[vNext]) {
+        const came = sideOf(cont[i]) || (piece.length && piece[piece.length - 1][0] >= 0 ? 1 : -1);
+        add(came > 0 ? 180 : -180, lat[vNext]);
+        flush();
+        add(came > 0 ? -180 : 180, lat[vNext]);
+        continue;
+      }
+      add(dispVertex(vNext, piece.length ? piece[piece.length - 1][0] : 1), lat[vNext]);
+    }
+    const sc0 = strictCut(startSeg);
+    if (sc0) add(sc0.outLng, sc0.lat);
+    else {
+      const vNext = (startSeg + 1) % n;
+      const came = sideOf(cont[startSeg]) || 1;
+      add(came > 0 ? 180 : -180, lat[vNext]);
+    }
+    flush();
+  }
+
+  function traceFeature(ctx, feat, close) {
+    for (let p = 0; p < feat.polys.length; p++) {
+      const poly = feat.polys[p];
+      for (let r = 0; r < poly.ringCount; r++) {
+        const pts = ringPoints(feat, feat.rings[poly.ringStart + r]);
+        forPieces(pts, function (piece) {
+          ctx.moveTo(xOf(piece[0][0]), yOf(piece[0][1]));
+          for (let i = 1; i < piece.length; i++) ctx.lineTo(xOf(piece[i][0]), yOf(piece[i][1]));
+          if (close) ctx.closePath();
+        });
+      }
+    }
+  }
+
+  function fillFeature(ctx, feat) {
+    ctx.beginPath();
+    traceFeature(ctx, feat, true);
+    ctx.fill("evenodd");
+  }
+
+  function strokeFeature(ctx, feat) {
+    ctx.beginPath();
+    traceFeature(ctx, feat, false);
+    ctx.stroke();
+  }
+
+  function strokeAll(ctx) {
+    ctx.beginPath();
+    for (let i = 0; i < features.length; i++) traceFeature(ctx, features[i], false);
+    ctx.stroke();
+  }
+
+  function paintBase(ctx, pal) {
+    const land = landCss(pal);
+    const ink = borderCss(land);
+    ctx.clearRect(0, 0, mapW, mapH);
+    ctx.fillStyle = cssOf(pal.bg || "#cfe8ea");
+    ctx.fillRect(0, 0, mapW, mapH);
+    ctx.strokeStyle = cssOf(pal.grid || "#9cc4c8");
+    ctx.lineWidth = Math.max(1.2, mapW / 2200);
+    ctx.beginPath();
+    for (let lng = -150; lng <= 180; lng += 30) {
+      ctx.moveTo(xOf(lng), yOf(-80));
+      ctx.lineTo(xOf(lng), yOf(80));
+    }
+    for (let lat = -60; lat <= 60; lat += 30) {
+      ctx.moveTo(xOf(-180), yOf(lat));
+      ctx.lineTo(xOf(180), yOf(lat));
+    }
+    ctx.stroke();
+    ctx.fillStyle = land;
+    for (let i = 0; i < features.length; i++) fillFeature(ctx, features[i]);
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = Math.max(2.4, mapW / 1500);
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    ctx.miterLimit = 2;
+    strokeAll(ctx);
+  }
+
+  function paintHighlight(ctx, feat, pal) {
+    const pin = pal.pin || "#e35d2a";
+    ctx.fillStyle = cssOf(pin);
+    fillFeature(ctx, feat);
+    ctx.strokeStyle = srgbLum(pin) > 0.55 ? "#102830" : "#fffdf8";
+    ctx.lineWidth = Math.max(5, mapW / 720);
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    strokeFeature(ctx, feat);
+  }
+
+  function paletteKey(pal) {
+    return [pal.bg, pal.grid, pal.same, pal.other, pal.pin, pal.ring, pal.wrap].join("|");
+  }
+
+  function compose(pal, feat) {
+    const key = paletteKey(pal);
+    let base = baseCache.get(key);
+    if (!base) {
+      base = document.createElement("canvas");
+      base.width = mapW;
+      base.height = mapH;
+      paintBase(base.getContext("2d"), pal);
+      baseCache.set(key, base);
+    }
+    if (baseKey !== key || feat) {
+      compCtx.setTransform(1, 0, 0, 1, 0, 0);
+      compCtx.clearRect(0, 0, mapW, mapH);
+      compCtx.drawImage(base, 0, 0);
+      if (feat) paintHighlight(compCtx, feat, pal);
+      mapTex.needsUpdate = true;
+      baseKey = feat ? key + ":" + (feat.code || "") : key;
+    }
   }
 
   function toVec(lng, lat, target, radius) {
@@ -258,55 +529,32 @@
     return mat;
   }
 
-  const landVert = [
-    "attribute vec3 aColor;",
-    "varying vec3 vColor;",
-    "varying vec3 vWorldNormal;",
-    "void main() {",
-    "  vec4 world = modelMatrix * vec4(position, 1.0);",
-    "  vWorldNormal = normalize(mat3(modelMatrix) * position);",
-    "  vColor = aColor;",
-    "  gl_Position = projectionMatrix * viewMatrix * world;",
-    "}",
-  ].join("\n");
-
-  const landFrag = [
-    "uniform vec3 uLight;",
-    "varying vec3 vColor;",
-    "varying vec3 vWorldNormal;",
-    "void main() {",
-    "  float nd = clamp(dot(normalize(vWorldNormal), uLight), 0.0, 1.0);",
-    "  float shade = 0.7 + 0.3 * nd;",
-    "  gl_FragColor = vec4(vColor * shade, 1.0);",
-    "  gl_FragColor = linearToOutputTexel(gl_FragColor);",
-    "}",
-  ].join("\n");
-
-  const oceanVert = [
+  const mapVert = [
+    "varying vec2 vUv;",
     "varying vec3 vWorldNormal;",
     "varying vec3 vWorld;",
     "void main() {",
+    "  vUv = uv;",
     "  vec4 world = modelMatrix * vec4(position, 1.0);",
     "  vWorld = world.xyz;",
-    "  vWorldNormal = normalize(mat3(modelMatrix) * position);",
+    "  vWorldNormal = normalize(mat3(modelMatrix) * normal);",
     "  gl_Position = projectionMatrix * viewMatrix * world;",
     "}",
   ].join("\n");
 
-  const oceanFrag = [
-    "uniform vec3 uColor;",
-    "uniform vec3 uLight;",
+  const mapFrag = [
+    "uniform sampler2D uMap;",
+    "varying vec2 vUv;",
     "varying vec3 vWorldNormal;",
     "varying vec3 vWorld;",
     "void main() {",
+    "  vec2 uv = vec2(fract(vUv.x + 0.25), vUv.y);",
+    "  vec3 tex = texture2D(uMap, uv).rgb;",
     "  vec3 n = normalize(vWorldNormal);",
     "  vec3 viewDir = normalize(cameraPosition - vWorld);",
-    "  float nd = clamp(dot(n, uLight), 0.0, 1.0);",
-    "  float fres = pow(1.0 - clamp(dot(n, viewDir), 0.0, 1.0), 1.5);",
-    "  float spec = pow(max(dot(reflect(-uLight, n), viewDir), 0.0), 48.0);",
-    "  vec3 col = uColor * (0.62 + 0.38 * nd) * (1.0 - 0.22 * fres);",
-    "  col += spec * 0.22;",
-    "  gl_FragColor = vec4(col, 1.0);",
+    "  float nd = clamp(dot(n, viewDir), 0.0, 1.0);",
+    "  float shade = 0.88 + 0.12 * nd;",
+    "  gl_FragColor = vec4(tex * shade, 1.0);",
     "  gl_FragColor = linearToOutputTexel(gl_FragColor);",
     "}",
   ].join("\n");
@@ -329,196 +577,13 @@
     "void main() {",
     "  vec3 viewDir = normalize(cameraPosition - vWorld);",
     "  float fres = pow(1.0 - abs(dot(normalize(vNormal), viewDir)), 1.85);",
-    "  gl_FragColor = vec4(uColor, fres * 0.92);",
+    "  gl_FragColor = vec4(uColor, fres * 0.9);",
     "  gl_FragColor = linearToOutputTexel(gl_FragColor);",
     "}",
   ].join("\n");
-
-  const hiVert = [
-    "varying vec3 vWorldNormal;",
-    "void main() {",
-    "  vec4 world = modelMatrix * vec4(position, 1.0);",
-    "  vWorldNormal = normalize(mat3(modelMatrix) * position);",
-    "  gl_Position = projectionMatrix * viewMatrix * world;",
-    "}",
-  ].join("\n");
-
-  const hiFrag = [
-    "uniform vec3 uColor;",
-    "uniform vec3 uLight;",
-    "uniform float uPulse;",
-    "varying vec3 vWorldNormal;",
-    "void main() {",
-    "  float nd = clamp(dot(normalize(vWorldNormal), uLight), 0.0, 1.0);",
-    "  float shade = (0.82 + 0.18 * nd) * uPulse;",
-    "  gl_FragColor = vec4(uColor * shade, 1.0);",
-    "  gl_FragColor = linearToOutputTexel(gl_FragColor);",
-    "}",
-  ].join("\n");
-
-  const lineVert = [
-    "attribute vec3 aCenter;",
-    "attribute vec3 aSide;",
-    "attribute float aSign;",
-    "uniform float uWidth;",
-    "void main() {",
-    "  vec3 pos = aCenter + aSide * (aSign * uWidth);",
-    "  gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);",
-    "}",
-  ].join("\n");
-
-  const lineFrag = [
-    "uniform vec3 uColor;",
-    "uniform float uOpacity;",
-    "void main() {",
-    "  gl_FragColor = vec4(uColor, uOpacity);",
-    "  gl_FragColor = linearToOutputTexel(gl_FragColor);",
-    "}",
-  ].join("\n");
-
-  function makeLineMaterial(opacity) {
-    return shaderMat(lineVert, lineFrag, {
-      uColor: { value: new THREE.Color("#ffffff") },
-      uOpacity: { value: opacity },
-      uWidth: { value: 0.002 },
-    }, {
-      transparent: opacity < 0.999,
-      depthWrite: opacity >= 0.999,
-      depthTest: true,
-    });
-  }
-
-  function buildLand() {
-    let verts = 0;
-    features.forEach(function (feat) { verts += feat.indices.length; });
-    const positions = new Float32Array(verts * 3);
-    landColors = new Float32Array(verts * 3);
-    landRanges = [];
-    let v = 0;
-    features.forEach(function (feat) {
-      const start = v;
-      for (let i = 0; i < feat.indices.length; i++) {
-        const vi = feat.indices[i];
-        toVec(feat.ll[vi * 2], feat.ll[vi * 2 + 1], vA, 1);
-        positions[v * 3] = vA.x;
-        positions[v * 3 + 1] = vA.y;
-        positions[v * 3 + 2] = vA.z;
-        v++;
-      }
-      landRanges.push({ code: feat.code, start: start, count: v - start });
-    });
-    const geom = new THREE.BufferGeometry();
-    geom.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-    colorAttr = new THREE.BufferAttribute(landColors, 3);
-    geom.setAttribute("aColor", colorAttr);
-    geom.computeBoundingSphere();
-    const mesh = new THREE.Mesh(geom, landMat);
-    mesh.frustumCulled = false;
-    mesh.renderOrder = 1;
-    return mesh;
-  }
-
-  function countryGeometry(feat, radius) {
-    const n = feat.indices.length;
-    const positions = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) {
-      const vi = feat.indices[i];
-      toVec(feat.ll[vi * 2], feat.ll[vi * 2 + 1], vA, radius);
-      positions[i * 3] = vA.x;
-      positions[i * 3 + 1] = vA.y;
-      positions[i * 3 + 2] = vA.z;
-    }
-    const geom = new THREE.BufferGeometry();
-    geom.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-    geom.computeBoundingSphere();
-    return geom;
-  }
-
-  function pushSeg(dst, lng0, lat0, lng1, lat1, radius) {
-    toVec(lng0, lat0, vA, radius);
-    toVec(lng1, lat1, vB, radius);
-    const dx = vB.x - vA.x, dy = vB.y - vA.y, dz = vB.z - vA.z;
-    const dl = Math.hypot(dx, dy, dz);
-    if (dl < 1e-5) return;
-    const mx = vA.x + vB.x, my = vA.y + vB.y, mz = vA.z + vB.z;
-    const ml = Math.hypot(mx, my, mz) || 1;
-    const nx = mx / ml, ny = my / ml, nz = mz / ml;
-    const ux = dx / dl, uy = dy / dl, uz = dz / dl;
-    let sx = uy * nz - uz * ny;
-    let sy = uz * nx - ux * nz;
-    let sz = ux * ny - uy * nx;
-    const sl = Math.hypot(sx, sy, sz);
-    if (sl < 1e-6) return;
-    sx /= sl; sy /= sl; sz /= sl;
-    const base = dst.count;
-    const pts = [
-      [vA.x, vA.y, vA.z, -1],
-      [vA.x, vA.y, vA.z, 1],
-      [vB.x, vB.y, vB.z, -1],
-      [vB.x, vB.y, vB.z, 1],
-    ];
-    for (let i = 0; i < 4; i++) {
-      dst.centers.push(pts[i][0], pts[i][1], pts[i][2]);
-      dst.sides.push(sx, sy, sz);
-      dst.signs.push(pts[i][3]);
-    }
-    dst.indices.push(base, base + 2, base + 3, base, base + 3, base + 1);
-    dst.count += 4;
-  }
-
-  function ribbonGeometry(radius, visit) {
-    const dst = { centers: [], sides: [], signs: [], indices: [], count: 0 };
-    visit(function (lng0, lat0, lng1, lat1) { pushSeg(dst, lng0, lat0, lng1, lat1, radius); });
-    const geom = new THREE.BufferGeometry();
-    const centers = new Float32Array(dst.centers);
-    geom.setAttribute("position", new THREE.BufferAttribute(centers, 3));
-    geom.setAttribute("aCenter", new THREE.BufferAttribute(centers, 3));
-    geom.setAttribute("aSide", new THREE.BufferAttribute(new Float32Array(dst.sides), 3));
-    geom.setAttribute("aSign", new THREE.BufferAttribute(new Float32Array(dst.signs), 1));
-    const idx = dst.indices.length > 65535 ? new Uint32Array(dst.indices) : new Uint16Array(dst.indices);
-    geom.setIndex(new THREE.BufferAttribute(idx, 1));
-    geom.computeBoundingSphere();
-    return geom;
-  }
-
-  function visitFeatEdges(feat, fn) {
-    for (let r = 0; r < feat.rings.length; r++) {
-      const ring = feat.rings[r];
-      if (ring.count < 2) continue;
-      for (let i = 0; i < ring.count; i++) {
-        const a = ring.start + i;
-        const b = ring.start + ((i + 1) % ring.count);
-        fn(feat.ll[a * 2], feat.ll[a * 2 + 1], feat.ll[b * 2], feat.ll[b * 2 + 1]);
-      }
-    }
-  }
-
-  function buildBorders() {
-    return ribbonGeometry(1.0035, function (fn) {
-      features.forEach(function (feat) { visitFeatEdges(feat, fn); });
-    });
-  }
-
-  function buildGrid() {
-    return ribbonGeometry(1.0014, function (fn) {
-      for (let lng = -150; lng <= 180; lng += 30) {
-        for (let lat = -78; lat < 78; lat += 3) fn(lng, lat, lng, Math.min(78, lat + 3));
-      }
-      const lats = [-60, -30, 0, 30, 60];
-      for (let i = 0; i < lats.length; i++) {
-        const lat = lats[i];
-        for (let lng = -180; lng < 180; lng += 3) fn(lng, lat, lng + 3, lat);
-      }
-    });
-  }
 
   function viewHeight() {
     return Math.max(1, (wrap && wrap.clientHeight) || (canvas && canvas.clientHeight) || 1);
-  }
-
-  function pxWorld(px) {
-    const dist = Math.max(0.05, camera.position.z - 0.95);
-    return px * (2 * Math.tan((camera.fov * RAD) / 2) * dist) / viewHeight();
   }
 
   function resize() {
@@ -535,116 +600,34 @@
     }
   }
 
-  // Map styles were designed for tiny dots. As country fills, the darkest
-  // accents would hide borders, so lift those until both land tones read.
-  function readablePair(pal) {
-    const ocean = new THREE.Color(pal.bg);
-    const other = new THREE.Color(pal.other);
-    const same = new THREE.Color(pal.same);
-    const lightSea = lum(ocean) > 0.4;
-    if (lightSea) {
-      if (lum(other) < 0.08) other.lerp(new THREE.Color("#ffffff"), 0.48);
-      if (lum(same) < 0.09) same.lerp(other, 0.62);
-      if (Math.abs(lum(same) - lum(other)) < 0.025) same.lerp(new THREE.Color("#102028"), 0.4);
-    } else {
-      const lift = new THREE.Color("#d5ece4");
-      for (let n = 0; n < 8 && lum(other) < 0.09; n++) other.lerp(lift, 0.12);
-      if (lum(same) < 0.12) {
-        for (let n = 0; n < 8 && lum(same) < 0.16; n++) same.lerp(lift, 0.12);
-      }
-      if (Math.abs(lum(same) - lum(other)) < 0.04) same.lerp(new THREE.Color("#ffffff"), 0.2);
-    }
-    return { ocean: ocean, other: other, same: same };
-  }
-
-  function paintLand(lands, sameSet) {
-    const other = lands.other;
-    const same = lands.same;
-    for (let r = 0; r < landRanges.length; r++) {
-      const range = landRanges[r];
-      const use = range.code && sameSet.has(range.code) ? same : other;
-      for (let i = 0; i < range.count; i++) {
-        const o = (range.start + i) * 3;
-        landColors[o] = use.r;
-        landColors[o + 1] = use.g;
-        landColors[o + 2] = use.b;
-      }
-    }
-    colorAttr.needsUpdate = true;
-  }
-
-  function borderInk(pal, lands) {
-    return lum(lands.ocean) > 0.4 ? new THREE.Color("#102830") : new THREE.Color("#e9fff8");
-  }
-
-  function atmoInk(pal) {
-    const ocean = new THREE.Color(pal.bg);
-    const same = new THREE.Color(pal.same);
-    const ring = new THREE.Color(pal.ring);
-    if (lum(ocean) > 0.55) return same.clone().lerp(new THREE.Color(0x06202c), 0.12);
-    const c = same.clone();
-    if (lum(c) < 0.35) c.lerp(ring, 0.8);
-    return c;
-  }
-
-  function hiInk(pal) {
-    const pin = new THREE.Color(pal.pin);
-    const ring = new THREE.Color(pal.ring);
-    const fill = pin.clone();
-    if (lum(fill) < 0.28) fill.lerp(new THREE.Color(0xfff6e4), 0.45);
-    const glow = ring.clone();
-    if (lum(glow) < 0.35) glow.lerp(new THREE.Color(0xffffff), 0.55);
-    return { fill: fill, glow: glow, pin: pin };
-  }
-
-  function applyPalette(pal, lands) {
-    const hi = hiInk(pal);
-    oceanMat.uniforms.uColor.value.copy(lands.ocean);
-    renderer.setClearColor(lands.ocean, 1);
-    const grid = new THREE.Color(pal.grid);
-    if (lum(lands.ocean) > 0.4) grid.lerp(new THREE.Color("#1a3c46"), 0.5);
-    gridMat.uniforms.uColor.value.copy(grid);
-    borderMat.uniforms.uColor.value.copy(borderInk(pal, lands));
-    atmoMat.uniforms.uColor.value.copy(atmoInk(pal));
-    hiMat.uniforms.uColor.value.copy(hi.fill);
-    glowMat.uniforms.uColor.value.copy(hi.glow);
-    hiBorderMat.uniforms.uColor.value.copy(hi.fill);
-    headMat.color.copy(hi.pin);
-    stemMat.color.copy(hi.pin).multiplyScalar(0.78);
-    outlineMat.color.set("#fffdf8");
-    haloA.material.color.copy(hi.glow);
-    haloB.material.color.copy(hi.glow);
-    if (wrap) wrap.style.background = pal.wrap || pal.bg;
-  }
-
-  function setHighlight(feat) {
-    if (highlightMesh.geometry) highlightMesh.geometry.dispose();
-    if (glowMesh.geometry) glowMesh.geometry.dispose();
-    if (hiBorderMesh.geometry) hiBorderMesh.geometry.dispose();
-    if (!feat) {
-      highlightMesh.visible = false;
-      glowMesh.visible = false;
-      hiBorderMesh.visible = false;
-      return;
-    }
-    highlightMesh.geometry = countryGeometry(feat, 1.0048);
-    highlightMesh.visible = true;
-    const edges = function (fn) { visitFeatEdges(feat, fn); };
-    glowMesh.geometry = ribbonGeometry(1.0062, edges);
-    glowMesh.visible = true;
-    hiBorderMesh.geometry = ribbonGeometry(1.0074, edges);
-    hiBorderMesh.visible = true;
-  }
-
   function placePin(lat, lng, on) {
     if (!on || !Number.isFinite(lat) || !Number.isFinite(lng)) {
       pinRoot.visible = false;
       return;
     }
-    toVec(lng, lat, vA, 1);
-    pinRoot.position.copy(vA).multiplyScalar(1.005);
-    pinRoot.quaternion.setFromUnitVectors(UP, vA);
+    toVec(lng, lat, vA, PIN_R);
+    pinRoot.position.copy(vA);
+    vB.copy(vA).normalize();
+    pinRoot.quaternion.setFromUnitVectors(UP, vB);
     pinRoot.visible = true;
+  }
+
+  function applyColors(pal) {
+    const ocean = new THREE.Color(pal.bg || "#cfe8ea");
+    const pin = new THREE.Color(pal.pin || "#e35d2a");
+    const ring = new THREE.Color(pal.ring || "#ffc857");
+    const same = new THREE.Color(pal.same || "#0b3d4a");
+    const margin = ocean.clone().lerp(new THREE.Color("#041820"), srgbLum(pal.bg || "#cfe8ea") > 0.55 ? 0.16 : 0.28);
+    renderer.setClearColor(margin, 1);
+    if (wrap) wrap.style.background = pal.wrap || pal.bg || "#cfe8ea";
+    const rim = srgbLum(pal.bg || "#cfe8ea") > 0.55 ? same.clone().lerp(new THREE.Color("#06202c"), 0.15) : same;
+    atmoMat.uniforms.uColor.value.copy(rim);
+    headMat.color.copy(pin);
+    stemMat.color.copy(pin).multiplyScalar(0.78);
+    outlineMat.color.set("#fffdf8");
+    const glow = srgbLum(pal.ring || "#ffc857") < 0.35 ? ring.clone().lerp(new THREE.Color("#ffffff"), 0.55) : ring;
+    haloA.material.color.copy(glow);
+    haloB.material.color.copy(glow);
   }
 
   function spin(yaw, pitch) {
@@ -713,12 +696,6 @@
       velY *= decay;
       if (Math.hypot(velX, velY) < 0.02) { velX = 0; velY = 0; }
     }
-    const pulse = reduceMotion ? 1 : (0.94 + 0.06 * Math.sin(clock * 3.1));
-    hiMat.uniforms.uPulse.value = pulse;
-    borderMat.uniforms.uWidth.value = pxWorld(2.35);
-    gridMat.uniforms.uWidth.value = pxWorld(1.05);
-    if (glowMesh.visible) glowMat.uniforms.uWidth.value = pxWorld(7.5);
-    if (hiBorderMesh.visible) hiBorderMat.uniforms.uWidth.value = pxWorld(2.7);
     if (pinRoot.visible) {
       pinRoot.getWorldPosition(pinWorld);
       const dist = Math.max(0.04, camera.position.distanceTo(pinWorld));
@@ -794,6 +771,23 @@
       renderer.toneMapping = THREE.NoToneMapping;
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.setClearColor(0xcfe8ea, 1);
+      const maxTex = renderer.capabilities.maxTextureSize || 4096;
+      mapW = Math.min(4096, maxTex);
+      mapH = Math.min(2048, mapW >> 1);
+      compCanvas = document.createElement("canvas");
+      compCanvas.width = mapW;
+      compCanvas.height = mapH;
+      compCtx = compCanvas.getContext("2d");
+      mapTex = new THREE.CanvasTexture(compCanvas);
+      mapTex.colorSpace = THREE.SRGBColorSpace;
+      mapTex.wrapS = THREE.RepeatWrapping;
+      mapTex.wrapT = THREE.ClampToEdgeWrapping;
+      mapTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      mapTex.minFilter = THREE.LinearMipmapLinearFilter;
+      mapTex.magFilter = THREE.LinearFilter;
+      mapTex.generateMipmaps = true;
+      mapTex.needsUpdate = true;
+
       scene = new THREE.Scene();
       camera = new THREE.PerspectiveCamera(FOV, 1, 0.02, 30);
       camera.position.set(0, 0, 2.45);
@@ -801,58 +795,16 @@
       globe = new THREE.Group();
       scene.add(globe);
 
-      const light = new THREE.Vector3(0.22, 0.48, 0.85).normalize();
-      oceanMat = shaderMat(oceanVert, oceanFrag, {
-        uColor: { value: new THREE.Color("#cfe8ea") },
-        uLight: { value: light.clone() },
-      }, { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
-      landMat = shaderMat(landVert, landFrag, { uLight: { value: light.clone() } });
-      hiMat = shaderMat(hiVert, hiFrag, {
-        uColor: { value: new THREE.Color("#e35d2a") },
-        uLight: { value: light.clone() },
-        uPulse: { value: 1 },
-      });
+      mapMat = shaderMat(mapVert, mapFrag, { uMap: { value: mapTex } });
       atmoMat = shaderMat(atmoVert, atmoFrag, { uColor: { value: new THREE.Color("#0b3d4a") } }, {
         transparent: true, depthWrite: false, side: THREE.BackSide,
       });
-      gridMat = makeLineMaterial(0.55);
-      borderMat = makeLineMaterial(1);
-      glowMat = makeLineMaterial(0.42);
-      hiBorderMat = makeLineMaterial(1);
-
-      const ocean = new THREE.Mesh(new THREE.SphereGeometry(1, 80, 48), oceanMat);
-      ocean.frustumCulled = false;
-      ocean.renderOrder = 0;
-      globe.add(ocean);
-      globe.add(buildLand());
-      const grid = new THREE.Mesh(buildGrid(), gridMat);
-      grid.frustumCulled = false;
-      grid.renderOrder = 2;
-      globe.add(grid);
-      const borders = new THREE.Mesh(buildBorders(), borderMat);
-      borders.frustumCulled = false;
-      borders.renderOrder = 3;
-      globe.add(borders);
-
-      glowMesh = new THREE.Mesh(new THREE.BufferGeometry(), glowMat);
-      glowMesh.frustumCulled = false;
-      glowMesh.renderOrder = 4;
-      glowMesh.visible = false;
-      globe.add(glowMesh);
-      highlightMesh = new THREE.Mesh(new THREE.BufferGeometry(), hiMat);
-      highlightMesh.frustumCulled = false;
-      highlightMesh.renderOrder = 5;
-      highlightMesh.visible = false;
-      globe.add(highlightMesh);
-      hiBorderMesh = new THREE.Mesh(new THREE.BufferGeometry(), hiBorderMat);
-      hiBorderMesh.frustumCulled = false;
-      hiBorderMesh.renderOrder = 6;
-      hiBorderMesh.visible = false;
-      globe.add(hiBorderMesh);
+      const sphere = new THREE.Mesh(new THREE.SphereGeometry(1, 96, 64), mapMat);
+      sphere.frustumCulled = false;
+      globe.add(sphere);
 
       pinRoot = new THREE.Group();
       pinRoot.visible = false;
-      pinRoot.renderOrder = 7;
       haloA = new THREE.Mesh(
         new THREE.RingGeometry(0.38, 0.58, 48),
         new THREE.MeshBasicMaterial({ color: 0xffc857, transparent: true, opacity: 0.7, depthWrite: false, side: THREE.DoubleSide })
@@ -883,9 +835,8 @@
       pinRoot.add(haloB, haloA, stem, outline, head);
       globe.add(pinRoot);
 
-      const atmo = new THREE.Mesh(new THREE.SphereGeometry(1.055, 64, 40), atmoMat);
+      const atmo = new THREE.Mesh(new THREE.SphereGeometry(1.045, 64, 40), atmoMat);
       atmo.frustumCulled = false;
-      atmo.renderOrder = 8;
       scene.add(atmo);
 
       canvas.addEventListener("pointerdown", onDown);
@@ -939,7 +890,7 @@
     try { window.dispatchEvent(new CustomEvent("cq-globe-fallback")); } catch (err) { /* no window */ }
   }
 
-  function show(item, pal, sameCodes) {
+  function show(item, pal) {
     if (failed) return false;
     if (!boot()) return false;
     try {
@@ -950,15 +901,8 @@
       const lat = Number(item && item.lat);
       const lng = Number(item && item.lng);
       const hasPoint = Number.isFinite(lat) && Number.isFinite(lng);
-      const sameList = sameCodes || [];
-      const key = [palette.bg, palette.grid, palette.same, palette.other, palette.pin, palette.ring, (item && item.region) || "", sameList.join(",")].join("|");
-      if (key !== paintKey) {
-        const lands = readablePair(palette);
-        applyPalette(palette, lands);
-        paintLand(lands, new Set(sameList));
-        paintKey = key;
-      }
-      setHighlight(feat || null);
+      applyColors(palette);
+      compose(palette, feat);
       placePin(lat, lng, hasPoint);
       const dist = hasPoint ? fitDistance(feat, lat, lng) : MAX_DIST;
       const q1 = new THREE.Quaternion();
