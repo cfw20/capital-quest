@@ -8,9 +8,9 @@ https://cfw20.github.io/capital-quest/
 
 ## Play on a computer
 
-1. Unzip this folder (or copy `index.html`, `data.js`, and `levels.js` together).
+1. Unzip this folder (or keep the files together).
 2. Open `index.html` in a browser.
-3. Keep all three files in the same folder.
+3. Keep `index.html`, `data.js`, `levels.js`, `globe.js`, `assets/`, and `vendor/` in the same folder. The globe needs those extra files. If they are missing, the page falls back to the simple flat map.
 
 ## How to play
 
@@ -46,4 +46,4 @@ Back, Lock, or a refresh asks for the username and password again. That does not
 
 ## Host it for free
 
-Any static host works (GitHub Pages, [Netlify Drop](https://app.netlify.com/drop), [Cloudflare Pages](https://pages.cloudflare.com/)). Upload the folder that contains `index.html`, `data.js`, and `levels.js`.
+Any static host works (GitHub Pages, [Netlify Drop](https://app.netlify.com/drop), [Cloudflare Pages](https://pages.cloudflare.com/)). Upload the whole folder, including `index.html`, `data.js`, `levels.js`, `globe.js`, `assets/`, and `vendor/`. Nothing is loaded from a third-party CDN at runtime.
