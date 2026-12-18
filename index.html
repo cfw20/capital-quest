@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#0b3d4a" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%230b3d4a'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%232ec4b6'/%3E%3C/svg%3E" />
   <title>Capital Quest</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -87,6 +88,7 @@
     button.primary:active { transform: translateY(4px); box-shadow: 0 4px 0 #e09a20; }
     button.primary:disabled { opacity: .5; cursor: not-allowed; box-shadow: none; transform: none; }
     button.soft { appearance: none; border: 2px solid #e6ddd0; background: #fff; color: var(--ink); border-radius: 14px; padding: 10px 14px; font-size: .95rem; }
+    button.soft:disabled, button.chip:disabled { opacity: .55; cursor: default; }
     button.go { appearance: none; border: 0; background: var(--teal); color: #fff; border-radius: 14px; padding: 0 18px; white-space: nowrap; }
     .btnrow { display: flex; flex-direction: column; gap: 10px; }
     .rank { color: var(--cream); margin: 0 0 14px; font-weight: 800; }
@@ -190,12 +192,12 @@
     label.block-label span { display: block; font-size: .75rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 800; margin-bottom: 8px; }
     .lb-list { display: flex; flex-direction: column; gap: 8px; }
     .lb-row, .admin-run { border: 2px solid #eee4d4; border-radius: 16px; padding: 10px 12px; background: #fff; text-align: left; }
-    .lb-row { display: grid; grid-template-columns: auto 1fr auto; gap: 2px 10px; align-items: center; }
+    .lb-row { display: grid; grid-template-columns: auto 1fr auto; gap: 2px 10px; align-items: center; overflow-wrap: anywhere; }
     .lb-row.latest { box-shadow: 0 0 0 3px var(--gold); }
     .lb-rank, .lb-name, .lb-score { font-family: Fredoka, Nunito, sans-serif; }
     .lb-rank { font-size: 1.15rem; color: var(--teal); }
     .lb-name { font-size: 1.15rem; }
-    .lb-score { font-size: 1.35rem; color: var(--teal); text-align: right; line-height: 1; }
+    .lb-score { font-size: 1.35rem; color: var(--teal); text-align: right; line-height: 1; white-space: nowrap; }
     .lb-score small { display: block; font-family: Nunito, sans-serif; font-size: .68rem; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); font-weight: 800; margin-top: 2px; }
     .lb-score.perfect { color: #a86b00; }
     .lb-meta { grid-column: 1 / -1; color: var(--muted); font-weight: 700; font-size: .88rem; line-height: 1.35; }
@@ -229,10 +231,24 @@
     .snap b { display: block; font-family: Fredoka, Nunito, sans-serif; font-size: 1.35rem; color: var(--teal); }
     .snap span { font-size: .72rem; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); font-weight: 800; }
     .confirm-box { background: #fff0e8; border: 2px solid #ffd2c2; border-radius: 14px; padding: 10px; margin-top: 8px; }
+    .cloud-status, .cloud-action { font-weight: 800; font-size: .92rem; margin: 0 0 10px; line-height: 1.4; }
+    .cloud-status.loading { color: var(--teal-2); }
+    .cloud-status.offline, .cloud-status.error { color: #9c2f2f; }
+    .cloud-status.ready { color: var(--ok); }
+    .cloud-action { color: var(--ink); }
+    .cloud-board .chips, .cloud-recent .chips { margin-bottom: 10px; }
     #endSaved { color: var(--teal); font-weight: 800; margin: 4px 0 0; }
     .footer-note { color: #c9e4de; font-size: .85rem; margin-top: auto; padding-top: 20px; text-align: center; }
     canvas#confetti { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; }
-    @media (max-width: 520px) { .card { padding: 14px 12px; } .mapwrap { height: 192px; } .mapwrap.expanded { height: min(52dvh, 440px); } .capname { font-size: 1.45rem; } }
+    @media (max-width: 520px) {
+      .card { padding: 14px 12px; }
+      .mapwrap { height: 192px; }
+      .mapwrap.expanded { height: min(52dvh, 440px); }
+      .capname { font-size: 1.45rem; }
+      .admin-run-top { flex-wrap: wrap; }
+      .admin-run-top button { width: 100%; }
+      .lb-name { font-size: 1.05rem; }
+    }
     @media (prefers-reduced-motion: reduce) { .mapwrap { transition: none; } }
   </style>
 </head>
@@ -468,7 +484,7 @@
 
     <section class="screen" id="board">
       <h1>Leaderboard</h1>
-      <p class="lede">Revision Run scores on this computer. Normal and Impossible are separate lists, and a run with no mode counts as Normal. A higher score ranks higher. If the score matches, the run that got further through the 30 questions ranks higher, and a newer run wins if those match too.</p>
+      <p class="lede">Revision Run scores on this computer. Finished runs also sync to the shared leaderboard, which Admin can show for every device. Normal and Impossible are separate lists, and a run with no mode counts as Normal. A higher score ranks higher. If the score matches, the run that got further through the 30 questions ranks higher, and a newer run wins if those match too.</p>
       <div class="panel">
         <label class="label" for="boardName">Your name</label>
         <input class="wide" type="text" id="boardName" maxlength="20" autocomplete="nickname" autocapitalize="words" spellcheck="false" placeholder="Explorer" aria-describedby="boardNameHint" />
@@ -487,7 +503,7 @@
 
     <section class="screen" id="admin">
       <h1>Admin</h1>
-      <p class="lede">A parent page for this computer. Signing in only hides this panel from a child on the same browser. It is not real security: this public site has no accounts.</p>
+      <p class="lede">Revision Run scores sync across devices on the shared leaderboard. Signing in only hides this panel from a child on the same browser. That sign-in stays a local kid-lock, not real security: this public site has no accounts.</p>
       <div class="panel" id="adminGate"></div>
       <div class="panel hide" id="adminPanel"></div>
       <div class="btnrow" style="margin-top:12px">
@@ -1765,6 +1781,7 @@
         letterHint: false,
         timeBonus: 0,
         pickRound: null,
+        startedAt: Date.now(),
         reviews: new Set(),
         missedSet: new Set(),
         recovered: new Set(),
@@ -1819,6 +1836,8 @@
       saveRogue(data);
       state.rogue.finished = true;
       const perfect = reason==="clear" && state.score === asked && asked === state.queue.length;
+      const startedAt = state.rogue.startedAt || Date.now();
+      const durationSec = Math.max(0, Math.min(604800, Math.round((Date.now() - startedAt) / 1000)));
       const entry = recordLeaderboardEntry({
         difficulty: mode,
         score: state.score,
@@ -1829,6 +1848,7 @@
         reason,
         missed: Array.from(seen),
         perfect,
+        durationSec,
       });
       showScreen("end");
       $("endFlag").textContent = perfect ? "🏆" : (reason==="hearts" ? "💔" : "📘");
@@ -1837,7 +1857,7 @@
       $("endBoard").style.display = "";
       $("endSaved").classList.remove("hide");
       $("endSaved").textContent = entry
-        ? ("Saved on the " + (mode === "impossible" ? "Impossible" : "Normal") + " leaderboard as " + entry.name + ".")
+        ? ("Saved on the " + (mode === "impossible" ? "Impossible" : "Normal") + " leaderboard as " + entry.name + ". It will sync to the shared leaderboard.")
         : "Couldn’t save this run on the leaderboard.";
       const bits = [];
       if (reason==="hearts" && asked < state.queue.length) bits.push("Stopped at question " + asked + " of " + state.queue.length + ". The score is how many you got right.");
@@ -2037,7 +2057,7 @@
       }
       let id = typeof raw.id === "string" ? raw.id.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40) : "";
       if (!id) id = "e" + Math.round(at).toString(36) + Math.random().toString(36).slice(2, 6);
-      return {
+      const entry = {
         id,
         name: cleanName(raw.name),
         score: scoreR,
@@ -2051,6 +2071,9 @@
         reason: raw.reason === "hearts" ? "hearts" : "clear",
         missed: missed.slice(0, 30),
       };
+      const durationSec = Number(raw.durationSec);
+      if (Number.isFinite(durationSec) && durationSec > 0) entry.durationSec = Math.min(604800, Math.round(durationSec));
+      return entry;
     }
     function sanitizeRogueRun(raw) {
       if (!raw || typeof raw !== "object") return null;
@@ -2246,11 +2269,13 @@
           reason: fields.reason,
           missed: fields.missed,
           perfect: fields.perfect,
+          durationSec: fields.durationSec,
         });
         if (!entry) return null;
         board.entries.push(entry);
         if (!saveBoard(board)) return null;
         fillNameFields();
+        try { enqueueCloudRun(entry); void flushSyncQueue(); } catch (err) { /* saved locally even if the queue cannot be written */ }
         return entry;
       } catch (err) { return null; }
     }
@@ -2337,7 +2362,12 @@
         }
         user.querySelector("input").value = "";
         pass.querySelector("input").value = "";
+        cloudState.status = "loading";
+        cloudState.busy = true;
+        cloudState.action = "";
+        const gen = beginCloudVisit();
         renderAdmin();
+        void startCloudAdmin(gen);
       });
       return form;
     }
@@ -2411,9 +2441,9 @@
       const sec = el("section", { class: "admin-sec" });
       const board = loadBoard();
       const ranked = rankEntries(board.entries);
-      sec.append(el("h3", {}, "Leaderboard"), el("p", { class: "mini" }, ranked.length
-        ? ("All " + ranked.length + (ranked.length === 1 ? " saved run" : " saved runs") + " on this computer. Normal and Impossible are ranked separately. A run with no mode counts as Normal. The home leaderboard shows the top " + BOARD_SHOW + " of the list you pick.")
-        : "No leaderboard scores yet. A finished Revision Run, including one that runs out of hearts, is added automatically."));
+      sec.append(el("h3", {}, "This computer’s leaderboard"), el("p", { class: "mini" }, ranked.length
+        ? ("All " + ranked.length + (ranked.length === 1 ? " saved run" : " saved runs") + " on this computer. Normal and Impossible are ranked separately. A run with no mode counts as Normal. The home leaderboard shows the top " + BOARD_SHOW + " of the list you pick. Everyone’s shared scores are in the section above.")
+        : "No leaderboard scores yet. A finished Revision Run, including one that runs out of hearts, is added automatically and syncs to the shared board."));
       ["normal", "impossible"].forEach((mode) => {
         const label = mode === "impossible" ? "Impossible" : "Normal";
         const subset = board.entries.filter((entry) => entryMode(entry) === mode);
@@ -2594,7 +2624,12 @@
             if (!applyBackup(payload)) { adminFlash = "Couldn’t save the imported backup."; renderAdmin(); return; }
             const kept = loadBoard().entries.length;
             adminFlash = kept < runs ? ("Backup imported. Kept " + kept + " scores. This browser stores up to " + BOARD_KEEP + ".") : "Backup imported.";
+            cloudState.status = "loading";
+            cloudState.busy = true;
+            cloudState.action = "";
+            const gen = beginCloudVisit();
             renderAdmin();
+            void startCloudAdmin(gen);
           });
         };
         reader.readAsText(chosen);
@@ -3222,6 +3257,694 @@
       return sec;
     }
 
+    // Shared Revision Run board. Local scores stay in cq-leaderboard-v1.
+    // Finished runs are also posted here and retried from cq-sync-queue-v1.
+    const CLOUD_API = "https://374wj57b3qeweyacxck7erw3ba0dvsju.lambda-url.us-east-1.on.aws/";
+    const DEVICE_KEY = "cq-device-id";
+    const SYNC_QUEUE_KEY = "cq-sync-queue-v1";
+    const SYNCED_KEY = "cq-synced-ids-v1";
+    const SUPPRESS_KEY = "cq-sync-suppress-v1";
+    const FAILED_KEY = "cq-sync-failed-v1";
+    let cloudGen = 0;
+    let flushChain = Promise.resolve();
+    let cloudState = {
+      status: "ready",
+      runs: [],
+      mode: "normal",
+      view: "best",
+      recentMode: "all",
+      nameFilter: "",
+      action: "",
+      busy: false,
+    };
+
+    function beginCloudVisit() {
+      cloudGen += 1;
+      return cloudGen;
+    }
+    function cloudCurrent(gen) {
+      return gen === cloudGen && adminUnlocked;
+    }
+    function cloudUrl(path, query) {
+      const url = new URL(String(path || "").replace(/^\//, ""), CLOUD_API);
+      if (query) {
+        Object.keys(query).forEach((key) => {
+          if (query[key] != null && query[key] !== "") url.searchParams.set(key, String(query[key]));
+        });
+      }
+      return url;
+    }
+    function clipText(value, max) {
+      const text = String(value == null ? "" : value).replace(/[\u0000-\u001F\u007F]/g, "").replace(/\s+/g, " ").trim();
+      const chars = Array.from(text);
+      return chars.length <= max ? chars.join("") : chars.slice(0, max).join("");
+    }
+    function sharedName(value) {
+      return clipText(value, 24) || DEFAULT_NAME;
+    }
+    function deviceId() {
+      try {
+        const existing = localStorage.getItem(DEVICE_KEY) || "";
+        if (/^[A-Za-z0-9_.:-]{1,64}$/.test(existing)) return existing;
+      } catch (err) { /* mint a new id below */ }
+      let id = "";
+      try {
+        if (window.crypto && typeof crypto.randomUUID === "function") id = "cq-" + crypto.randomUUID();
+      } catch (err) { /* fall through */ }
+      if (!/^[A-Za-z0-9_.:-]{1,64}$/.test(id)) {
+        id = ("cq-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10)).slice(0, 64);
+      }
+      try { localStorage.setItem(DEVICE_KEY, id); } catch (err) { /* this visit still has an id */ }
+      return id;
+    }
+    function loadIdList(key) {
+      try {
+        const raw = JSON.parse(localStorage.getItem(key) || "[]");
+        if (!Array.isArray(raw)) return [];
+        return raw.filter((id) => typeof id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(id));
+      } catch (err) { return []; }
+    }
+    function loadIdSet(key) { return new Set(loadIdList(key)); }
+    function saveIdSet(key, set) {
+      try { localStorage.setItem(key, JSON.stringify(Array.from(set).slice(-400))); } catch (err) { /* keep the in-memory set */ }
+    }
+    function utf8Size(value) {
+      try { return new TextEncoder().encode(value).length; }
+      catch (err) { return String(value || "").length; }
+    }
+    function cloudTime(run) {
+      if (!run) return 0;
+      const n = typeof run.ts === "number" ? run.ts : Date.parse(run.ts);
+      return Number.isFinite(n) ? n : 0;
+    }
+    function formatDuration(sec) {
+      const n = Math.round(Number(sec));
+      if (!Number.isFinite(n) || n <= 0) return "";
+      if (n < 60) return n + "s";
+      const m = Math.floor(n / 60);
+      const s = n % 60;
+      if (m < 60) return s ? (m + "m " + s + "s") : (m + "m");
+      const h = Math.floor(m / 60);
+      return h + "h " + (m % 60) + "m";
+    }
+    function normalizeCloudPayload(raw, opts) {
+      if (!raw || typeof raw !== "object") return null;
+      const rawId = String(raw.id || "").trim();
+      const id = rawId.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
+      if (!id) return null;
+      if (opts && opts.exactId && id !== rawId) return null;
+      const mode = raw.mode === "impossible" || raw.difficulty === "impossible" ? "impossible" : "normal";
+      let total = Math.round(Number(raw.total != null ? raw.total : raw.of));
+      if (!Number.isFinite(total)) total = 30;
+      total = Math.max(1, Math.min(100, total));
+      let score = Math.round(Number(raw.score));
+      if (!Number.isFinite(score)) score = 0;
+      score = Math.max(0, Math.min(total, score));
+      let durationSec = Number(raw.durationSec);
+      if (!Number.isFinite(durationSec) || durationSec < 0) durationSec = 0;
+      durationSec = Math.min(604800, Math.round(durationSec));
+      let ts = raw.ts;
+      if (typeof ts === "number" && Number.isFinite(ts)) ts = new Date(ts).toISOString();
+      if (typeof ts !== "string" || Number.isNaN(Date.parse(ts))) {
+        const at = Number(raw.at);
+        ts = Number.isFinite(at) ? new Date(at).toISOString() : new Date().toISOString();
+      }
+      let device = typeof raw.deviceId === "string" ? raw.deviceId : "";
+      if (!/^[A-Za-z0-9_.:-]{1,64}$/.test(device)) device = opts && opts.keepDevice ? "" : deviceId();
+      const misses = [];
+      const seen = new Set();
+      if (Array.isArray(raw.misses)) {
+        raw.misses.forEach((item) => {
+          if (misses.length >= 30) return;
+          const text = clipText(item, 80);
+          if (!text || seen.has(text)) return;
+          seen.add(text);
+          misses.push(text);
+        });
+      }
+      const payload = {
+        id: id,
+        name: sharedName(raw.name),
+        mode: mode,
+        score: score,
+        total: total,
+        perfect: !!raw.perfect,
+        durationSec: durationSec,
+        ts: ts,
+      };
+      if (device) payload.deviceId = device;
+      if (misses.length) payload.misses = misses;
+      const tries = Math.round(Number(raw.tries) || 0);
+      if (tries > 0) payload.tries = Math.min(30, tries);
+      return payload;
+    }
+    function cloudRequestBody(payload) {
+      const body = {
+        id: payload.id,
+        name: payload.name,
+        mode: payload.mode,
+        score: payload.score,
+        total: payload.total,
+        perfect: !!payload.perfect && payload.score === payload.total,
+        durationSec: payload.durationSec,
+        ts: payload.ts,
+      };
+      if (payload.deviceId) body.deviceId = payload.deviceId;
+      if (payload.misses && payload.misses.length) body.misses = payload.misses.slice();
+      while (body.misses && body.misses.length && utf8Size(JSON.stringify(body)) > 4000) body.misses.pop();
+      if (body.misses && !body.misses.length) delete body.misses;
+      return body;
+    }
+    function missPhrases(codes) {
+      const map = byCode();
+      const misses = [];
+      const seen = new Set();
+      if (!Array.isArray(codes)) return misses;
+      codes.forEach((code) => {
+        if (misses.length >= 30) return;
+        const line = clipText(capitalLine(map, code), 80);
+        if (!line || seen.has(line)) return;
+        seen.add(line);
+        misses.push(line);
+      });
+      return misses;
+    }
+    function entryToCloud(entry) {
+      if (!entry) return null;
+      return normalizeCloudPayload({
+        id: entry.id,
+        name: entry.name,
+        mode: entry.difficulty === "impossible" ? "impossible" : "normal",
+        score: entry.score,
+        total: entry.of,
+        perfect: !!entry.perfect,
+        durationSec: entry.durationSec || 0,
+        ts: Number.isFinite(Number(entry.at)) ? new Date(Number(entry.at)).toISOString() : new Date().toISOString(),
+        deviceId: deviceId(),
+        misses: missPhrases(entry.missed),
+      });
+    }
+    function loadSyncQueue() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(SYNC_QUEUE_KEY) || "[]");
+        if (!Array.isArray(raw)) return [];
+        const out = [];
+        raw.forEach((item) => {
+          const payload = normalizeCloudPayload(item);
+          if (payload) out.push(payload);
+        });
+        return out.slice(-200);
+      } catch (err) { return []; }
+    }
+    function saveSyncQueue(queue) {
+      try { localStorage.setItem(SYNC_QUEUE_KEY, JSON.stringify(queue.slice(-200))); }
+      catch (err) {
+        try { localStorage.setItem(SYNC_QUEUE_KEY, JSON.stringify(queue.slice(-10))); } catch (inner) { /* drop the write */ }
+      }
+    }
+    function enqueueCloudRun(entry) {
+      try {
+        const payload = entryToCloud(entry);
+        if (!payload) return false;
+        if (loadIdSet(SUPPRESS_KEY).has(payload.id)) return false;
+        const failed = loadIdSet(FAILED_KEY);
+        if (failed.delete(payload.id)) saveIdSet(FAILED_KEY, failed);
+        const queue = loadSyncQueue();
+        const idx = queue.findIndex((item) => item.id === payload.id);
+        if (idx >= 0) queue[idx] = payload;
+        else queue.push(payload);
+        saveSyncQueue(queue);
+        return true;
+      } catch (err) { return false; }
+    }
+    function backfillLocalRuns(force) {
+      const entries = loadBoard().entries;
+      const synced = loadIdSet(SYNCED_KEY);
+      const suppressed = loadIdSet(SUPPRESS_KEY);
+      const failed = loadIdSet(FAILED_KEY);
+      const queue = loadSyncQueue();
+      const index = new Map();
+      queue.forEach((item, i) => index.set(item.id, i));
+      let added = 0;
+      entries.forEach((entry) => {
+        const payload = entryToCloud(entry);
+        if (!payload || suppressed.has(payload.id)) return;
+        const queued = index.has(payload.id);
+        if (!force && (synced.has(payload.id) || failed.has(payload.id) || queued)) return;
+        if (queued) queue[index.get(payload.id)] = payload;
+        else {
+          queue.push(payload);
+          index.set(payload.id, queue.length - 1);
+        }
+        if (force) failed.delete(payload.id);
+        added += 1;
+      });
+      if (force) saveIdSet(FAILED_KEY, failed);
+      saveSyncQueue(queue);
+      return added;
+    }
+    function suppressCloudId(id) {
+      const clean = String(id || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
+      if (!clean) return;
+      const suppressed = loadIdSet(SUPPRESS_KEY);
+      suppressed.add(clean);
+      saveIdSet(SUPPRESS_KEY, suppressed);
+      saveSyncQueue(loadSyncQueue().filter((item) => item.id !== clean));
+      const failed = loadIdSet(FAILED_KEY);
+      if (failed.delete(clean)) saveIdSet(FAILED_KEY, failed);
+    }
+    async function postRun(payload) {
+      const body = cloudRequestBody(payload);
+      try {
+        const res = await fetch(cloudUrl("runs").toString(), {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+          cache: "no-store",
+        });
+        if (res.ok) return { ok: true };
+        if (res.status >= 400 && res.status < 500) return { ok: false, permanent: true };
+        return { ok: false, permanent: false };
+      } catch (err) {
+        return { ok: false, permanent: false };
+      }
+    }
+    async function doFlush() {
+      const summary = { sent: 0, failed: 0, pending: 0 };
+      const seen = new Set();
+      try {
+        let guard = 0;
+        while (guard < 200) {
+          guard += 1;
+          if (typeof navigator !== "undefined" && navigator.onLine === false) break;
+          const queue = loadSyncQueue();
+          if (!queue.length) break;
+          const item = queue[0];
+          if (seen.has(item.id)) break;
+          seen.add(item.id);
+          const result = await postRun(item);
+          const current = loadSyncQueue();
+          const idx = current.findIndex((row) => row.id === item.id);
+          if (result.ok) {
+            if (idx >= 0) current.splice(idx, 1);
+            saveSyncQueue(current);
+            const synced = loadIdSet(SYNCED_KEY);
+            synced.add(item.id);
+            const rejected = loadIdSet(FAILED_KEY);
+            rejected.delete(item.id);
+            saveIdSet(SYNCED_KEY, synced);
+            saveIdSet(FAILED_KEY, rejected);
+            summary.sent += 1;
+            continue;
+          }
+          if (result.permanent) {
+            if (idx >= 0) current.splice(idx, 1);
+            saveSyncQueue(current);
+            const rejected = loadIdSet(FAILED_KEY);
+            rejected.add(item.id);
+            saveIdSet(FAILED_KEY, rejected);
+            summary.failed += 1;
+            continue;
+          }
+          if (idx >= 0) {
+            current[idx].tries = (Number(current[idx].tries) || 0) + 1;
+            saveSyncQueue(current);
+          }
+          break;
+        }
+      } catch (err) { /* leave the queue for the next try */ }
+      summary.pending = loadSyncQueue().length;
+      return summary;
+    }
+    function flushSyncQueue() {
+      const run = flushChain.then(doFlush, doFlush);
+      flushChain = run.then(function () {}, function () {});
+      return run;
+    }
+    function sanitizeCloudRun(raw) {
+      const payload = normalizeCloudPayload(raw, { exactId: true, keepDevice: true });
+      if (!payload) return null;
+      delete payload.tries;
+      if (raw && typeof raw.sk === "string") {
+        const sk = raw.sk.trim();
+        if (sk && sk.length <= 300) payload.sk = sk;
+      }
+      return payload;
+    }
+    async function fetchCloudRuns() {
+      const res = await fetch(cloudUrl("runs", { mode: "all", limit: "500" }).toString(), { cache: "no-store" });
+      if (!res.ok) throw new Error("load failed");
+      const data = await res.json();
+      const list = data && Array.isArray(data.runs) ? data.runs : null;
+      if (!list) throw new Error("load failed");
+      return list.map(sanitizeCloudRun).filter(Boolean);
+    }
+    async function deleteRemote(run) {
+      const url = run && run.sk
+        ? cloudUrl("runs", { sk: run.sk })
+        : cloudUrl("runs/" + encodeURIComponent(run.id));
+      const res = await fetch(url.toString(), { method: "DELETE", cache: "no-store" });
+      if (res.status === 404) return { ok: true };
+      if (!res.ok) return { ok: false };
+      return { ok: true };
+    }
+    function rankCloudRuns(runs) {
+      return runs.slice().sort((a, b) => {
+        if (b.score !== a.score) return b.score - a.score;
+        const dt = cloudTime(b) - cloudTime(a);
+        if (dt) return dt;
+        return String(a.id).localeCompare(String(b.id));
+      });
+    }
+    function cloudBoardRuns() {
+      const mode = cloudState.mode === "impossible" ? "impossible" : "normal";
+      const subset = cloudState.runs.filter((run) => run.mode === mode);
+      if (cloudState.view === "all") return rankCloudRuns(subset);
+      const best = new Map();
+      subset.forEach((run) => {
+        const key = run.name.toLocaleLowerCase();
+        const prev = best.get(key);
+        if (!prev || rankCloudRuns([run, prev])[0] === run) best.set(key, run);
+      });
+      return rankCloudRuns(Array.from(best.values()));
+    }
+    function cloudRecentRuns() {
+      const query = cloudState.nameFilter.trim().toLocaleLowerCase();
+      const mode = cloudState.recentMode === "normal" || cloudState.recentMode === "impossible" ? cloudState.recentMode : "all";
+      return cloudState.runs.filter((run) => {
+        if (mode !== "all" && run.mode !== mode) return false;
+        if (query && run.name.toLocaleLowerCase().indexOf(query) === -1) return false;
+        return true;
+      }).sort((a, b) => cloudTime(b) - cloudTime(a) || String(a.id).localeCompare(String(b.id)));
+    }
+    function cloudStatusText() {
+      if (cloudState.status === "loading") return "Loading everyone’s scores…";
+      if (cloudState.status === "offline") return "Offline. Tap Refresh when you’re back online.";
+      if (cloudState.status === "error") return "Couldn’t reach the shared leaderboard. Tap Refresh to try again.";
+      const n = cloudState.runs.length;
+      if (!n) return "No shared runs yet. A finished Revision Run shows up here after it syncs.";
+      return n + (n === 1 ? " shared run loaded." : " shared runs loaded.");
+    }
+    function paintCloudStatus() {
+      const status = $("cloudStatus");
+      if (status) {
+        status.className = "cloud-status " + (cloudState.status || "ready");
+        status.textContent = cloudStatusText();
+      }
+      const action = $("cloudAction");
+      if (action) {
+        action.textContent = cloudState.action || "";
+        action.classList.toggle("hide", !cloudState.action);
+      }
+    }
+    function presentMiss(miss) {
+      const text = String(miss || "").trim();
+      if (/^[A-Z]{2}$/.test(text)) return capitalLine(byCode(), text);
+      return text;
+    }
+    function cloudChip(label, pressed, onPick) {
+      const btn = el("button", { type: "button", class: "chip", "aria-pressed": pressed ? "true" : "false" }, label);
+      if (cloudState.busy) btn.disabled = true;
+      btn.addEventListener("click", () => { if (!cloudState.busy) onPick(); });
+      return btn;
+    }
+    function cloudSoft(label, className, onPick) {
+      const btn = el("button", { type: "button", class: className || "soft" }, label);
+      if (cloudState.busy) btn.disabled = true;
+      btn.addEventListener("click", () => { if (!cloudState.busy) onPick(); });
+      return btn;
+    }
+    function makeCloudRow(run, rank) {
+      const row = el("div", { class: "lb-row" });
+      const name = el("div", { class: "lb-name" }, run.name);
+      const addTag = (className, label) => {
+        name.appendChild(document.createTextNode(" "));
+        name.appendChild(el("span", { class: className }, label));
+      };
+      if (run.perfect) addTag("lb-tag perfect", "Perfect");
+      if (run.deviceId && run.deviceId === deviceId()) addTag("lb-tag", "This device");
+      const bits = [];
+      const when = formatWhen(cloudTime(run));
+      if (when) bits.push(when);
+      const dur = formatDuration(run.durationSec);
+      if (dur) bits.push(dur);
+      row.append(
+        el("div", { class: "lb-rank" }, String(rank)),
+        name,
+        el("div", { class: "lb-score" + (run.perfect ? " perfect" : "") }, run.score + "/" + run.total),
+        el("div", { class: "lb-meta" }, bits.join(" · ") || "Synced run")
+      );
+      return row;
+    }
+    function makeCloudLog(run) {
+      const wrap = el("div", { class: "admin-run" });
+      const title = el("div", {}, el("b", {}, run.name + " — " + run.score + "/" + run.total));
+      const bits = [run.mode === "impossible" ? "Impossible" : "Normal"];
+      if (run.perfect) bits.push("Perfect");
+      const when = formatWhen(cloudTime(run));
+      if (when) bits.push(when);
+      const dur = formatDuration(run.durationSec);
+      if (dur) bits.push(dur);
+      if (run.deviceId && run.deviceId === deviceId()) bits.push("this device");
+      title.appendChild(el("div", { class: "mini" }, bits.join(" · ")));
+      const remove = el("button", { type: "button", class: "soft danger" }, "Delete");
+      if (cloudState.busy) remove.disabled = true;
+      remove.addEventListener("click", () => {
+        if (cloudState.busy) return;
+        showConfirm(wrap, "Delete the shared run for " + run.name + " (" + run.score + "/" + run.total + ")? It is removed for every device.", "Yes, delete", () => {
+          void deleteCloudRun(run);
+        });
+      });
+      wrap.appendChild(el("div", { class: "admin-run-top" }, title, remove));
+      const misses = run.misses || [];
+      if (misses.length) {
+        const det = el("details");
+        det.appendChild(el("summary", {}, "Missed (" + misses.length + ")"));
+        misses.forEach((miss) => det.appendChild(el("div", { class: "mini" }, presentMiss(miss))));
+        wrap.appendChild(det);
+      }
+      return wrap;
+    }
+    function fillCloudBoardList(list) {
+      list.textContent = "";
+      if (cloudState.status === "loading" && !cloudState.runs.length) {
+        list.appendChild(el("p", { class: "mini" }, "Loading everyone’s scores…"));
+        return;
+      }
+      if (cloudState.status === "offline" && !cloudState.runs.length) {
+        list.appendChild(el("p", { class: "mini" }, "The shared leaderboard needs a connection."));
+        return;
+      }
+      if (cloudState.status === "error" && !cloudState.runs.length) {
+        list.appendChild(el("p", { class: "mini" }, "The shared leaderboard didn’t load."));
+        return;
+      }
+      const ranked = cloudBoardRuns();
+      const label = cloudState.mode === "impossible" ? "Impossible" : "Normal";
+      if (!ranked.length) {
+        list.appendChild(el("p", { class: "mini" }, "No " + label + " scores on the shared board yet."));
+        return;
+      }
+      const noun = cloudState.view === "all"
+        ? (ranked.length === 1 ? " run" : " runs")
+        : (ranked.length === 1 ? " player" : " players");
+      list.appendChild(el("p", { class: "mini" }, ranked.length + " " + label + noun + "."));
+      const box = el("div", { class: "lb-list" });
+      ranked.forEach((run, index) => box.appendChild(makeCloudRow(run, index + 1)));
+      list.appendChild(el("div", { class: "admin-scroll" }, box));
+    }
+    function fillCloudRecentList(list) {
+      list.textContent = "";
+      if (cloudState.status === "loading" && !cloudState.runs.length) {
+        list.appendChild(el("p", { class: "mini" }, "Loading recent runs…"));
+        return;
+      }
+      if (!cloudState.runs.length) {
+        list.appendChild(el("p", { class: "mini" }, cloudState.status === "ready" ? "No shared runs yet." : "Recent runs will show here once the shared board loads."));
+        return;
+      }
+      const runs = cloudRecentRuns();
+      if (!runs.length) {
+        list.appendChild(el("p", { class: "mini" }, "No runs match that filter."));
+        return;
+      }
+      list.appendChild(el("p", { class: "mini" }, runs.length + (runs.length === 1 ? " run." : " runs.")));
+      const box = el("div", { class: "admin-scroll" });
+      runs.forEach((run) => box.appendChild(makeCloudLog(run)));
+      list.appendChild(box);
+    }
+    function buildCloudBoardSection() {
+      const sec = el("section", { class: "admin-sec cloud-board" });
+      const mode = cloudState.mode === "impossible" ? "impossible" : "normal";
+      const view = cloudState.view === "all" ? "all" : "best";
+      sec.append(
+        el("h3", {}, "Everyone’s Leaderboard"),
+        el("p", { class: "mini" }, "Scores from every device. Best per player keeps the highest score for each display name, so the same name on two devices shares one row. All runs lists every synced score. A higher score ranks higher, and a newer run wins a tie."),
+        el("p", { id: "cloudStatus", class: "cloud-status " + (cloudState.status || "ready"), role: "status", "aria-live": "polite" }, cloudStatusText()),
+        el("p", { id: "cloudAction", class: "cloud-action" + (cloudState.action ? "" : " hide"), role: "status" }, cloudState.action || ""),
+        el("div", { class: "btnrow" },
+          cloudSoft("Refresh", "soft", () => { void onCloudRefresh(); }),
+          cloudSoft("Sync my local runs", "soft", () => { void onCloudSync(); })
+        ),
+        el("p", { class: "mini" }, "Sync my local runs uploads scores saved on this computer. Sending a run again updates it, so it is not added twice. A run you delete below is not uploaded again from this computer."),
+        el("p", { class: "label" }, "Which scores"),
+        el("div", { class: "chips" },
+          cloudChip("Normal", mode === "normal", () => { cloudState.mode = "normal"; rerenderCloud(); }),
+          cloudChip("Impossible", mode === "impossible", () => { cloudState.mode = "impossible"; rerenderCloud(); })
+        ),
+        el("p", { class: "label" }, "How to rank"),
+        el("div", { class: "chips" },
+          cloudChip("Best per player", view === "best", () => { cloudState.view = "best"; rerenderCloud(); }),
+          cloudChip("All runs", view === "all", () => { cloudState.view = "all"; rerenderCloud(); })
+        )
+      );
+      const list = el("div", { id: "cloudBoardList" });
+      fillCloudBoardList(list);
+      sec.appendChild(list);
+      return sec;
+    }
+    function buildCloudRecentSection() {
+      const sec = el("section", { class: "admin-sec cloud-recent" });
+      const mode = cloudState.recentMode === "normal" || cloudState.recentMode === "impossible" ? cloudState.recentMode : "all";
+      const filter = el("input", {
+        class: "wide", type: "search", id: "cloudNameFilter", maxlength: "24",
+        autocomplete: "off", autocapitalize: "off", spellcheck: "false",
+        placeholder: "Filter by player name", "aria-label": "Filter by player name",
+        value: cloudState.nameFilter,
+      });
+      filter.addEventListener("input", () => {
+        cloudState.nameFilter = filter.value;
+        const list = $("cloudRecentList");
+        if (list) fillCloudRecentList(list);
+      });
+      sec.append(
+        el("h3", {}, "Everyone’s Recent Runs"),
+        el("p", { class: "mini" }, "Newest first, from every device. Open a run to see the missed capitals. Delete removes that run from the shared board after you confirm."),
+        filter,
+        el("div", { class: "chips" },
+          cloudChip("All", mode === "all", () => { cloudState.recentMode = "all"; rerenderCloud(); }),
+          cloudChip("Normal", mode === "normal", () => { cloudState.recentMode = "normal"; rerenderCloud(); }),
+          cloudChip("Impossible", mode === "impossible", () => { cloudState.recentMode = "impossible"; rerenderCloud(); })
+        )
+      );
+      const list = el("div", { id: "cloudRecentList" });
+      fillCloudRecentList(list);
+      sec.appendChild(list);
+      return sec;
+    }
+    function buildCloudHost() {
+      return el("div", { id: "cloudHost" }, buildCloudBoardSection(), buildCloudRecentSection());
+    }
+    function rerenderCloud() {
+      const host = $("cloudHost");
+      if (!host || !adminUnlocked) return;
+      const active = document.activeElement;
+      const focusId = active && active.id ? active.id : "";
+      const sel = active && typeof active.selectionStart === "number" ? active.selectionStart : null;
+      host.textContent = "";
+      host.append(buildCloudBoardSection(), buildCloudRecentSection());
+      if (!focusId) return;
+      const again = $(focusId);
+      if (!again || typeof again.focus !== "function") return;
+      again.focus();
+      if (sel != null && typeof again.setSelectionRange === "function") {
+        const pos = Math.min(sel, String(again.value || "").length);
+        try { again.setSelectionRange(pos, pos); } catch (err) { /* some inputs have no caret */ }
+      }
+    }
+    async function loadCloudRuns(gen) {
+      if (!cloudCurrent(gen)) return;
+      cloudState.status = "loading";
+      paintCloudStatus();
+      try {
+        const runs = await fetchCloudRuns();
+        if (!cloudCurrent(gen)) return;
+        cloudState.runs = runs;
+        cloudState.status = "ready";
+      } catch (err) {
+        if (!cloudCurrent(gen)) return;
+        cloudState.status = (typeof navigator !== "undefined" && navigator.onLine === false) ? "offline" : "error";
+      }
+      rerenderCloud();
+    }
+    async function startCloudAdmin(gen) {
+      cloudState.busy = true;
+      cloudState.status = "loading";
+      cloudState.action = "";
+      rerenderCloud();
+      const queued = backfillLocalRuns(false);
+      if (!cloudCurrent(gen)) return;
+      if (queued) {
+        cloudState.action = "Sending saved runs from this computer…";
+        paintCloudStatus();
+      }
+      const summary = await flushSyncQueue();
+      if (!cloudCurrent(gen)) return;
+      if (summary.pending) cloudState.action = "Some saved runs are still waiting to sync.";
+      else if (summary.failed) cloudState.action = "The shared board rejected a saved run.";
+      else if (summary.sent || queued) cloudState.action = "Saved runs from this computer were sent.";
+      await loadCloudRuns(gen);
+      if (!cloudCurrent(gen)) return;
+      cloudState.busy = false;
+      rerenderCloud();
+    }
+    async function onCloudRefresh() {
+      const gen = cloudGen;
+      cloudState.busy = true;
+      cloudState.action = "";
+      rerenderCloud();
+      await flushSyncQueue();
+      if (!cloudCurrent(gen)) return;
+      await loadCloudRuns(gen);
+      if (!cloudCurrent(gen)) return;
+      cloudState.busy = false;
+      rerenderCloud();
+    }
+    async function onCloudSync() {
+      const gen = cloudGen;
+      const entries = loadBoard().entries;
+      const sendable = entries.filter((entry) => entry && !loadIdSet(SUPPRESS_KEY).has(entry.id)).length;
+      cloudState.busy = true;
+      cloudState.action = "Syncing this computer’s runs…";
+      rerenderCloud();
+      backfillLocalRuns(true);
+      const summary = await flushSyncQueue();
+      if (!cloudCurrent(gen)) return;
+      if (!entries.length) cloudState.action = "No Revision Runs are saved on this computer yet.";
+      else if (!sendable) cloudState.action = "Runs deleted from the shared board stay off it.";
+      else if (summary.pending) cloudState.action = "Offline, or the shared board is busy. Unsent runs stay on this computer and retry later.";
+      else if (summary.failed && !summary.sent) cloudState.action = "The shared board rejected a saved run.";
+      else cloudState.action = "Synced this computer’s runs.";
+      await loadCloudRuns(gen);
+      if (!cloudCurrent(gen)) return;
+      cloudState.busy = false;
+      rerenderCloud();
+    }
+    async function deleteCloudRun(run) {
+      const gen = cloudGen;
+      cloudState.busy = true;
+      cloudState.action = "Deleting that shared run…";
+      rerenderCloud();
+      let result = { ok: false };
+      try { result = await deleteRemote(run); }
+      catch (err) { result = { ok: false }; }
+      if (!cloudCurrent(gen)) return;
+      if (!result.ok) {
+        cloudState.busy = false;
+        cloudState.action = (typeof navigator !== "undefined" && navigator.onLine === false)
+          ? "Offline, so that run is still on the shared board."
+          : "Couldn’t delete that run. Tap Refresh and try again.";
+        rerenderCloud();
+        return;
+      }
+      suppressCloudId(run.id);
+      cloudState.runs = cloudState.runs.filter((item) => item.id !== run.id);
+      cloudState.busy = false;
+      cloudState.status = "ready";
+      cloudState.action = "Deleted that shared run.";
+      rerenderCloud();
+    }
+
     function buildAdminTools() {
       const root = el("div");
       if (adminFlash) {
@@ -3229,7 +3952,8 @@
         adminFlash = "";
       }
       root.append(
-        el("p", { class: "honesty" }, "Nothing here changes campaign coins, stars, gems, or the shop. This sign-in is only a kid-lock on a public page, not real security."),
+        el("p", { class: "honesty" }, "Revision Run scores on this browser also sync to the shared leaderboard. Nothing here changes campaign coins, stars, gems, or the shop. This sign-in is only a local kid-lock on a public page, not real security."),
+        buildCloudHost(),
         buildCustomPlacesSection(),
         buildNameSection(),
         buildSnapshotSection(),
@@ -3303,8 +4027,19 @@
       else if (boardFrom === "rogue") { renderRogueHome(); showScreen("rogue"); }
       else { renderHome(); showScreen("home"); }
     });
-    $("adminBtn").addEventListener("click", ()=>{ showScreen("admin"); renderAdmin(); });
+    $("adminBtn").addEventListener("click", ()=>{
+      const gen = adminUnlocked ? beginCloudVisit() : 0;
+      if (adminUnlocked) {
+        cloudState.status = "loading";
+        cloudState.busy = true;
+        cloudState.action = "";
+      }
+      showScreen("admin");
+      renderAdmin();
+      if (gen) void startCloudAdmin(gen);
+    });
     $("adminBack").addEventListener("click", ()=>{
+      cloudGen += 1;
       adminUnlocked = false;
       renderHome();
       showScreen("home");
@@ -3357,6 +4092,8 @@
     });
 
     fillNameFields();
+    window.addEventListener("online", () => { void flushSyncQueue(); });
+    void flushSyncQueue();
     if(!window.CAPITALS||!window.CAPITALS.length||!window.CAMPAIGN){
       $("rankLine").textContent="Couldn’t load the game files. Keep index.html, data.js, and levels.js in the same folder.";
       $("continueBtn").disabled=true;
