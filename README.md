@@ -10,11 +10,12 @@ https://cfw20.github.io/capital-quest/
 
 1. Unzip this folder (or keep the files together).
 2. Open `index.html` in a browser.
-3. Keep `index.html`, `data.js`, `levels.js`, `globe.js`, `assets/`, and `vendor/` in the same folder. The globe needs those extra files. If they are missing, the page falls back to the simple flat map.
+3. Keep `index.html`, `data.js`, `levels.js`, `globe.js`, `flatmap.js`, `assets/`, and `vendor/` in the same folder. The globe and the country-map games need those extra files. If the globe files are missing, capital questions fall back to the simple dotted map. The new map games need the real country outlines in `assets/world.js`.
 
 ## How to play
 
 - **Choose a level** to jump to any of the 67 levels — nothing is locked. **Continue** still takes you to the first level you have not starred yet.
+- **Name the country** shows a country glowing on a real world map. Pick its name from a short list. **Find it on the map** shows the name; tap that country on the same Natural Earth outlines the globe uses. Both start with one region and big, well-known countries, then move to the whole world, smaller places, and neighbours that sit close together. Tiny places such as Singapore or Vatican City zoom in and get a marker so they stay tappable. Drag to pan; a short tap is an answer.
 - Early levels show the study card first, then ask you to type the capital. Later worlds get harder: mixed countries, no hints, timers, one try, and strict spelling.
 - Score well to earn 1–3 stars, coins, and gems. Three-star runs, bosses, and world chests are the main way to earn gems.
 - Spend coins and gems in **Shop & upgrades**. There are help items and bundles, ranked upgrades, themes, mascots, auras, card and map styles, titles, celebrations, and sound packs.
@@ -53,4 +54,4 @@ Back, Lock, or a refresh asks for the username and password again. That does not
 
 ## Host it for free
 
-Any static host works (GitHub Pages, [Netlify Drop](https://app.netlify.com/drop), [Cloudflare Pages](https://pages.cloudflare.com/)). Upload the whole folder, including `index.html`, `data.js`, `levels.js`, `globe.js`, `assets/`, and `vendor/`. Nothing is loaded from a third-party CDN at runtime.
+Any static host works (GitHub Pages, [Netlify Drop](https://app.netlify.com/drop), [Cloudflare Pages](https://pages.cloudflare.com/)). Upload the whole folder, including `index.html`, `data.js`, `levels.js`, `globe.js`, `flatmap.js`, `assets/`, and `vendor/`. Nothing is loaded from a third-party CDN at runtime.

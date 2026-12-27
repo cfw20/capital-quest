@@ -240,10 +240,46 @@
     #endSaved { color: var(--teal); font-weight: 800; margin: 4px 0 0; }
     .footer-note { color: #c9e4de; font-size: .85rem; margin-top: auto; padding-top: 20px; text-align: center; }
     canvas#confetti { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; }
+    .wrap.locate-on { max-width: 860px; }
+    .locate-map {
+      position: relative; height: min(54dvh, 460px); border-radius: 18px; overflow: hidden;
+      border: 2px solid #d9ecee; margin: 0 0 12px; background: #cfe8ea;
+      user-select: none; -webkit-user-select: none; touch-action: none;
+    }
+    .cq-flatmap { position: relative; width: 100%; height: 100%; overflow: hidden; cursor: grab; touch-action: none; }
+    .cq-flatmap.cq-tap { cursor: pointer; }
+    .cq-flatmap svg { width: 100%; height: 100%; display: block; touch-action: none; }
+    .cq-map-tools { position: absolute; top: 8px; right: 8px; z-index: 3; display: flex; gap: 6px; }
+    .cq-map-btn {
+      appearance: none; border: 1.5px solid rgba(255,253,248,.92); border-radius: 10px;
+      background: rgba(11,61,74,.88); color: #fffdf8; font: 800 1.05rem Nunito, sans-serif;
+      width: 34px; height: 34px; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.22);
+    }
+    .cq-map-btn:hover { background: rgba(11,61,74,.96); }
+    .cq-map-world { width: auto; padding: 0 10px; font-size: .72rem; letter-spacing: .04em; text-transform: uppercase; }
+    .choices { display: grid; grid-template-columns: 1fr; gap: 8px; margin: 0 0 4px; }
+    @media (min-width: 560px) {
+      .choices.n4, .choices.n5, .choices.n6 { grid-template-columns: 1fr 1fr; }
+    }
+    button.choice {
+      appearance: none; border: 2px solid #e6ddd0; background: #fff; color: var(--ink);
+      border-radius: 16px; padding: 12px 14px; font: 800 1.02rem Nunito, sans-serif;
+      cursor: pointer; text-align: left; min-height: 48px;
+    }
+    button.choice:hover { border-color: var(--teal); }
+    button.choice.ok { border-color: var(--ok); background: #e7f8ef; }
+    button.choice.bad { border-color: #f0b4b4; background: #fff6f4; }
+    button.choice:disabled { cursor: default; }
+    button.choice.dim { opacity: .45; }
+    .locate-prompt { margin: 0 0 10px; }
+    .locate-ask { color: var(--cream); text-align: center; font-weight: 800; margin: 0 0 10px; }
+    .locate-break { text-align: center; }
+    .locate-break h2 { font-family: Fredoka, sans-serif; margin: 0 0 8px; }
     @media (max-width: 520px) {
       .card { padding: 14px 12px; }
       .mapwrap { height: 192px; }
       .mapwrap.expanded { height: min(52dvh, 440px); }
+      .locate-map { height: min(46dvh, 360px); }
       .capname { font-size: 1.45rem; }
       .admin-run-top { flex-wrap: wrap; }
       .admin-run-top button { width: 100%; }
@@ -270,10 +306,12 @@
       <p class="rank" id="rankLine"></p>
       <p class="titleline hide" id="titleLine"></p>
       <p class="loadout" id="loadoutLine"></p>
-      <p class="lede">Pick any of the 67 levels whenever you like. Earn coins and gems, then spend them on a deeper shop of help, upgrades, and looks.</p>
+      <p class="lede">Pick any of the 67 levels whenever you like. New map games help you learn where countries sit. Earn coins and gems, then spend them on a deeper shop of help, upgrades, and looks.</p>
       <div class="panel">
         <div class="btnrow">
           <button class="primary" id="continueBtn" type="button">Continue</button>
+          <button class="soft mode" id="nameMapBtn" type="button">Name the country<span>See it glow on the map · pick the name</span></button>
+          <button class="soft mode" id="findMapBtn" type="button">Find it on the map<span>Read the name · tap the country</span></button>
           <button class="soft mode" id="rogueBtn" type="button">Revision Run<span>30 questions · Normal or Impossible</span></button>
           <button class="soft" id="levelsBtn" type="button">Choose a level</button>
           <button class="soft" id="shopBtn" type="button">Shop & upgrades</button>
@@ -282,6 +320,50 @@
         </div>
       </div>
       <div class="quiet-row"><button class="quiet" id="adminBtn" type="button" title="Parent panel for Revision Run">Admin</button></div>
+    </section>
+
+    <section class="screen" id="locate">
+      <h1 id="locateTitle">Name the country</h1>
+      <p class="lede" id="locateLede"></p>
+      <div class="panel">
+        <p class="label">The five rounds</p>
+        <ol class="rounds" id="locateRounds"></ol>
+        <p class="mini ink" id="locateNote">Tiny places get a zoom and a dot so you can still see them. You can drag the map to look around — a short tap is an answer.</p>
+        <div class="btnrow">
+          <button class="primary" id="locateStart" type="button">Start the map game</button>
+          <button class="soft" id="locateBack" type="button">Back</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="screen" id="locatePlay">
+      <p class="roundline" id="locateRoundLine" aria-live="polite"></p>
+      <div class="stats">
+        <div class="stat"><b id="locateScore">0</b><span>Score</span></div>
+        <div class="stat"><b id="locateStreak">0</b><span>Streak</span></div>
+        <div class="stat"><b id="locateQnum">1/20</b><span>Question</span></div>
+      </div>
+      <div class="progress" aria-hidden="true"><i id="locateBar"></i></div>
+      <p class="locate-ask" id="locateAsk"></p>
+      <div class="card" id="locateCard">
+        <div class="flagline locate-prompt hide" id="locatePrompt">
+          <div class="flag" id="locateFlag" aria-hidden="true"></div>
+          <h2 class="country" id="locateName"></h2>
+        </div>
+        <div class="locate-map" id="locateMap" aria-label="World map"></div>
+        <p class="mini hide" id="locateWhere"></p>
+        <div class="choices" id="locateChoices"></div>
+        <div class="feedback" id="locateFeedback" aria-live="polite"></div>
+        <div class="next-wrap" id="locateNextWrap"><button class="primary" type="button" id="locateNext">Next</button></div>
+      </div>
+      <div class="panel locate-break hide" id="locateBreak">
+        <h2 id="locateBreakTitle">Nice mapping!</h2>
+        <p class="mini ink" id="locateBreakLede"></p>
+        <div class="btnrow" style="margin-top:12px">
+          <button class="primary" type="button" id="locateBreakGo">Next round</button>
+        </div>
+      </div>
+      <div class="btnrow" style="margin-top:12px"><button class="soft" id="locateQuit" type="button">Home</button></div>
     </section>
 
     <section class="screen" id="worlds">
@@ -518,6 +600,7 @@
   <script src="vendor/three.min.js"></script>
   <script src="assets/world.js"></script>
   <script src="globe.js"></script>
+  <script src="flatmap.js"></script>
   <script>
     const $ = (id) => document.getElementById(id);
     const SAVE_KEY = "cq-adventure-v1";
@@ -612,7 +695,7 @@
     const practice = { mode:"learn", pack:"starter", region:"all", count:10, timer: loadPracticeTimer() };
     const rogueSetup = { strict:false, difficulty:"normal", ready:false };
     const state = {
-      campaign: false, rogue: null, world: null, level: null, levelIdx: 0,
+      campaign: false, rogue: null, locate: null, world: null, level: null, levelIdx: 0,
       queue: [], i: 0, score: 0, streak: 0, tries: 0, hints: 0,
       phase: "study", missed: [], requeued: new Set(),
       firstTryOk: 0, usedHelp: false, coinsEarned: 0,
@@ -692,7 +775,12 @@
       document.body.setAttribute("data-theme", save.equipped.theme || "classic");
       $("muteBtn").textContent = state.muted ? "🔇" : "🔊";
     }
-    function showScreen(id) { ["home","worlds","shop","start","list","game","result","end","rogue","roguePick","board","admin"].forEach((s) => $(s).classList.toggle("on", s === id)); }
+    function showScreen(id) {
+      ["home","worlds","shop","start","list","game","result","end","rogue","roguePick","board","admin","locate","locatePlay"].forEach((s) => $(s).classList.toggle("on", s === id));
+      const wrap = document.querySelector(".wrap");
+      if (wrap) wrap.classList.toggle("locate-on", id === "locate" || id === "locatePlay");
+      if (typeof clearBurst === "function") clearBurst();
+    }
 
     function renderHome() {
       const nxt = firstOpenUnstarred();
@@ -1361,6 +1449,7 @@
           d.append(sum,p); box.append(d);
         });
         $("reviewBtn").style.display="block";
+        $("reviewBtn").textContent="Practice the tricky ones";
       } else $("reviewBtn").style.display="none";
       if(pct>=.8) burst();
     }
@@ -1415,6 +1504,7 @@
     }
     const cvs=$("confetti"), ctx=cvs.getContext("2d"); let bits=[];
     function resize(){ cvs.width=innerWidth; cvs.height=innerHeight; } addEventListener("resize",resize); resize();
+    function clearBurst(){ bits=[]; ctx.clearRect(0,0,cvs.width,cvs.height); }
     function burst(){
       const style=save.equipped.confetti;
       const pal = {
@@ -3986,6 +4076,526 @@
       panel.appendChild(buildAdminTools());
     }
 
+    const LOCATE_ROUNDS = [
+      { name: "Big countries", blurb: "One region. Famous, easy-to-spot countries. Three names.", scope: "one", minSpan: 8, packs: ["starter"], choices: 3, close: false, tries: 2, n: 4 },
+      { name: "Around the region", blurb: "Still one region, with more countries and four names.", scope: "one", minSpan: 3.5, packs: ["starter", "school"], choices: 4, close: false, tries: 2, n: 4 },
+      { name: "Two regions", blurb: "A wider mix. Neighbours start to sneak in.", scope: "two", minSpan: 2, packs: ["starter", "school"], choices: 4, close: true, tries: 1, n: 4 },
+      { name: "Whole world", blurb: "Anywhere on Earth. Five names, and closer neighbours.", scope: "world", minSpan: 0, packs: ["starter", "school", "challenge"], choices: 5, close: true, tries: 1, n: 4, mixSmall: true },
+      { name: "Tiny places", blurb: "Small countries and names that sit next door. The map zooms in.", scope: "world", minSpan: 0, maxSpan: 2.6, packs: ["starter", "school", "challenge"], choices: 6, close: true, tries: 1, n: 4, preferTiny: true },
+    ];
+    const FAMOUS_TINY = new Set(["SG","VA","MC","SM","AD","LI","MT","LU","BH","QA","KW","HK","MO","BN","TL","LS","SZ","RW","BI","DJ","GQ","CV","KM","MV","MU","SC","BB","JM","TT","CY","LB","ME","MK","GT","SV","HN","NI","CR","PA","UY","AM","GE","AZ"]);
+    let locateMap = null;
+    let locatePending = "name";
+
+    function locateSpan(code) {
+      const meta = window.CQFlatMap && CQFlatMap.meta(code);
+      return meta ? meta.span : 99;
+    }
+    function locatePlayable() {
+      return (window.CAPITALS || []).filter((c) => window.CQFlatMap && CQFlatMap.has(c.code));
+    }
+    function geoDist(a, b) {
+      const dlat = Number(a.lat) - Number(b.lat);
+      let dlng = Math.abs(Number(a.lng) - Number(b.lng));
+      if (dlng > 180) dlng = 360 - dlng;
+      const cos = Math.cos(((Number(a.lat) + Number(b.lat)) / 2) * Math.PI / 180);
+      return Math.hypot(dlat, dlng * cos);
+    }
+    function packOk(c, packs) { return packs.indexOf(c.pack) !== -1; }
+    function eligibleLocate(round, region) {
+      return locatePlayable().filter((c) => {
+        if (region && c.region !== region) return false;
+        const span = locateSpan(c.code);
+        if (round.preferTiny) {
+          if (round.maxSpan && span > round.maxSpan) return false;
+          return true;
+        }
+        if (!packOk(c, round.packs)) return false;
+        if (round.minSpan && span < round.minSpan) return false;
+        if (round.maxSpan && span > round.maxSpan) return false;
+        if (round.scope !== "world" && span > 120) return false;
+        return true;
+      });
+    }
+    function fillRegion(round, region) {
+      let list = eligibleLocate(round, region);
+      if (list.length >= round.n) return list;
+      const extra = locatePlayable().filter((c) => c.region === region && (c.pack === "starter" || c.pack === "school"));
+      extra.sort((a, b) => locateSpan(b.code) - locateSpan(a.code));
+      const seen = new Set(list.map((c) => c.code));
+      extra.forEach((c) => { if (!seen.has(c.code)) { seen.add(c.code); list.push(c); } });
+      return list;
+    }
+    function pickLocateRegions(round, used) {
+      const order = shuffle(["Europe", "Asia", "Americas", "Africa", "Oceania"]);
+      const picked = [];
+      for (let i = 0; i < order.length && picked.length < (round.scope === "two" ? 2 : 1); i++) {
+        const r = order[i];
+        if (used && used.has(r) && picked.length === 0) continue;
+        if (fillRegion(round, r).length >= Math.ceil(round.n / (round.scope === "two" ? 2 : 1))) picked.push(r);
+      }
+      if (!picked.length) picked.push("Europe");
+      if (round.scope === "two" && picked.length === 1) {
+        const extra = order.find((r) => r !== picked[0] && fillRegion(round, r).length >= 2);
+        if (extra) picked.push(extra);
+      }
+      return picked;
+    }
+    function nearestCountries(item, k, pool) {
+      const others = (pool || locatePlayable()).filter((c) => c.code !== item.code);
+      others.sort((a, b) => geoDist(item, a) - geoDist(item, b));
+      const picked = [];
+      for (let i = 0; i < others.length && picked.length < k; i++) {
+        const span = locateSpan(others[i].code);
+        if (span > 28 && picked.length) continue;
+        picked.push(others[i]);
+      }
+      return picked;
+    }
+    function locateChoices(item, round, pool) {
+      const n = round.choices;
+      let others = pool.filter((c) => c.code !== item.code);
+      if (!others.length) others = locatePlayable().filter((c) => c.code !== item.code);
+      if (round.close) {
+        others.sort((a, b) => geoDist(item, a) - geoDist(item, b));
+        others = others.slice(0, Math.max(n + 3, 8));
+      } else {
+        const same = others.filter((c) => c.region === item.region);
+        if (same.length >= n - 1) others = same;
+      }
+      return shuffle([item].concat(shuffle(others).slice(0, Math.max(0, n - 1))));
+    }
+    function buildLocateQueue(mode) {
+      const used = new Set();
+      const seen = new Set();
+      const queue = [];
+      let lastRegions = new Set();
+      LOCATE_ROUNDS.forEach((round, r) => {
+        let pool = [];
+        let regions = [];
+        if (round.scope === "world") {
+          pool = eligibleLocate(round, null);
+          regions = ["world"];
+        } else {
+          regions = pickLocateRegions(round, lastRegions);
+          regions.forEach((reg) => { fillRegion(round, reg).forEach((c) => pool.push(c)); });
+        }
+        const unique = [];
+        const have = new Set();
+        pool.forEach((c) => { if (!have.has(c.code)) { have.add(c.code); unique.push(c); } });
+        pool = unique;
+        if (round.preferTiny) {
+          const tiny = pool.filter((c) => locateSpan(c.code) < 1.2);
+          const rest = pool.filter((c) => locateSpan(c.code) >= 1.2);
+          const known = tiny.filter((c) => FAMOUS_TINY.has(c.code));
+          const other = tiny.filter((c) => !FAMOUS_TINY.has(c.code));
+          pool = shuffle(known).concat(shuffle(other)).concat(shuffle(rest));
+        } else if (round.mixSmall) {
+          pool.sort((a, b) => locateSpan(a.code) - locateSpan(b.code));
+          const small = pool.filter((c) => locateSpan(c.code) < 6);
+          const big = pool.filter((c) => locateSpan(c.code) >= 6);
+          pool = shuffle(small.slice(0, 8)).concat(shuffle(big));
+        } else {
+          pool.sort((a, b) => locateSpan(b.code) - locateSpan(a.code));
+        }
+        const picked = [];
+        for (let i = 0; i < pool.length && picked.length < round.n; i++) {
+          if (seen.has(pool[i].code) && picked.length + 1 < round.n) continue;
+          picked.push(pool[i]);
+          seen.add(pool[i].code);
+        }
+        if (picked.length < round.n) {
+          shuffle(locatePlayable()).forEach((c) => {
+            if (picked.length >= round.n) return;
+            if (seen.has(c.code)) return;
+            picked.push(c);
+            seen.add(c.code);
+          });
+        }
+        shuffle(picked).forEach((item) => {
+          queue.push({
+            item: item,
+            round: r,
+            roundName: round.name,
+            tries: round.tries,
+            scope: round.scope,
+            choices: locateChoices(item, round, pool.length > round.choices ? pool : locatePlayable()),
+            regions: regions,
+          });
+        });
+        regions.forEach((reg) => lastRegions.add(reg));
+        used.add(r);
+      });
+      return queue;
+    }
+    function ensureLocateMap() {
+      if (locateMap) return locateMap;
+      if (!(window.CQFlatMap && CQFlatMap.ready && CQFlatMap.ready())) return null;
+      const pal = MAP_PAL[save.equipped.map] || MAP_PAL.classic;
+      locateMap = CQFlatMap.mount($("locateMap"), { pal: pal, label: "World map" });
+      return locateMap;
+    }
+    function locateRegionCodes(regions) {
+      if (!regions || regions[0] === "world") return [];
+      const set = new Set(regions);
+      return locatePlayable().filter((c) => set.has(c.region)).map((c) => c.code);
+    }
+    function neighborhoodCodes(item) {
+      const near = nearestCountries(item, 8);
+      const codes = [item.code];
+      near.forEach((c) => {
+        const span = locateSpan(c.code);
+        if (span > 28 && codes.length > 1) return;
+        codes.push(c.code);
+      });
+      return codes;
+    }
+    function showLocateView(q) {
+      const map = ensureLocateMap();
+      if (!map) return;
+      const pal = MAP_PAL[save.equipped.map] || MAP_PAL.classic;
+      map.setPalette(pal);
+      const item = q.item;
+      const scope = q.scope || (LOCATE_ROUNDS[q.round] && LOCATE_ROUNDS[q.round].scope) || "world";
+      const regionCodes = locateRegionCodes(q.regions);
+      map.setRegion(regionCodes);
+      const meta = CQFlatMap.meta(item.code) || { tiny: false, small: false, span: 12 };
+      if (state.locate.mode === "name") {
+        const opts = { pad: meta.tiny ? 1.45 : 1.35 };
+        if (meta.tiny) opts.minSpan = Math.max(8.5, meta.span * 14);
+        else if (meta.span < 18) opts.minSpan = Math.max(8, meta.span * 1.7);
+        map.fitCodes([item.code], opts);
+        map.setHighlight(item.code, {});
+        map.setInteractive(false, null);
+        map.setLabel((item.name || "This country") + " is glowing on the map");
+      } else {
+        map.setHighlight("", {});
+        if (meta.tiny || meta.small || meta.span < 5) {
+          map.fitCodes(neighborhoodCodes(item), { pad: 1.2, minSpan: meta.tiny ? 6 : 9, maxSpan: meta.tiny ? 16 : 32 });
+        } else if (scope !== "world") {
+          map.fitCodes(neighborhoodCodes(item), {
+            pad: 1.18,
+            minSpan: Math.max(18, Math.min(48, meta.span * 1.2)),
+            maxSpan: Math.min(72, Math.max(32, meta.span * 1.55)),
+          });
+        } else if (meta.span < 22) {
+          map.fitCodes(neighborhoodCodes(item), { pad: 1.18, minSpan: 12, maxSpan: 40 });
+        } else {
+          map.world();
+        }
+        map.setInteractive(true, onLocateTap);
+        map.setLabel("Tap " + (item.name || "the country") + " on the map");
+      }
+      map.resize();
+    }
+    function renderLocateIntro(mode) {
+      locatePending = mode === "tap" ? "tap" : "name";
+      $("locateTitle").textContent = locatePending === "tap" ? "Find it on the map" : "Name the country";
+      $("locateLede").textContent = locatePending === "tap"
+        ? "Read the country name, then tap that country on a real world map. Early rounds stay in one region with big countries. Later rounds go worldwide and sneak in tiny places."
+        : "A country glows on a real world map. Pick its name. Early rounds stay in one region with big countries and fewer names. Later rounds go worldwide, with smaller places and trickier neighbours.";
+      const ol = $("locateRounds"); ol.innerHTML = "";
+      LOCATE_ROUNDS.forEach((round) => {
+        const li = document.createElement("li");
+        li.textContent = round.name + " — " + round.blurb;
+        ol.appendChild(li);
+      });
+      $("locateStart").textContent = locatePending === "tap" ? "Start tapping" : "Start naming";
+    }
+    function openLocate(mode) {
+      if (!(window.CQFlatMap && CQFlatMap.ready && CQFlatMap.ready())) {
+        $("rankLine").textContent = "The real world map files are missing. Keep assets/world.js with this page.";
+        return;
+      }
+      state.campaign = false; state.rogue = null;
+      renderLocateIntro(mode);
+      showScreen("locate");
+    }
+    function locateStatus() {
+      if (!state.locate) return;
+      const q = state.locate.queue[state.i];
+      const round = LOCATE_ROUNDS[q.round] || { name: q.roundName, tries: q.tries };
+      const bits = state.locate.review
+        ? ["Review", q.roundName || "Tricky ones"]
+        : ["Round " + (q.round + 1) + "/5", q.roundName || round.name];
+      bits.push((q.tries || round.tries) === 1 ? "1 try" : (q.tries || round.tries) + " tries");
+      if (q.regions && q.regions[0] !== "world") bits.push(q.regions.join(" + "));
+      else bits.push("whole world");
+      $("locateRoundLine").textContent = bits.join(" · ");
+    }
+    function dealLocate() {
+      const q = state.locate.queue[state.i];
+      const item = q.item;
+      state.tries = 0;
+      state.questionResolved = false;
+      state.locate.wrong = "";
+      $("locateScore").textContent = state.score;
+      $("locateStreak").textContent = state.streak;
+      $("locateQnum").textContent = (state.i + 1) + "/" + state.locate.queue.length;
+      $("locateBar").style.width = (state.i / state.locate.queue.length) * 100 + "%";
+      if (typeof clearBurst === "function") clearBurst();
+      $("locateFeedback").textContent = "";
+      $("locateFeedback").className = "feedback";
+      $("locateNextWrap").classList.remove("on");
+      $("locateCard").classList.remove("hide", "shake", "glow", "deal");
+      void $("locateCard").offsetWidth;
+      $("locateCard").classList.add("deal");
+      $("locateBreak").classList.add("hide");
+      $("locateWhere").classList.add("hide");
+      $("locateWhere").textContent = textOrEmpty(item.where);
+      $("locateNext").textContent = state.i === state.locate.queue.length - 1 ? "See results" : "Next";
+      locateStatus();
+      if (state.locate.mode === "name") {
+        $("locateAsk").textContent = "This country is glowing. What is it called?";
+        $("locatePrompt").classList.add("hide");
+        $("locateChoices").classList.remove("hide");
+        renderLocateChoices(q, false);
+      } else {
+        $("locateAsk").textContent = "Tap this country on the map.";
+        $("locatePrompt").classList.remove("hide");
+        $("locateFlag").textContent = item.flag || "🌍";
+        $("locateName").textContent = item.name;
+        $("locateChoices").innerHTML = "";
+        $("locateChoices").classList.add("hide");
+      }
+      showLocateView(q);
+    }
+    function renderLocateChoices(q, locked) {
+      const box = $("locateChoices");
+      box.innerHTML = "";
+      box.className = "choices n" + q.choices.length;
+      q.choices.forEach((c) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "choice";
+        b.textContent = (c.flag ? c.flag + "  " : "") + c.name;
+        if (locked) {
+          b.disabled = true;
+          if (c.code === q.item.code) b.classList.add("ok");
+          else if (c.code === state.locate.guess) b.classList.add("bad");
+          else b.classList.add("dim");
+        } else {
+          b.addEventListener("click", () => onLocateChoice(c));
+        }
+        box.appendChild(b);
+      });
+    }
+    function locateResolve(ok, detail) {
+      const q = state.locate.queue[state.i];
+      const item = q.item;
+      state.questionResolved = true;
+      if (ok) {
+        const first = state.tries === 0;
+        state.score += 1;
+        state.streak += 1;
+        if (first) state.firstTryOk += 1;
+        $("locateScore").textContent = state.score;
+        $("locateStreak").textContent = state.streak;
+        $("locateFeedback").className = "feedback ok";
+        $("locateFeedback").textContent = detail || ("Yes! That’s " + item.name + ".");
+        celebrate();
+        $("locateCard").classList.add("glow");
+      } else {
+        state.streak = 0;
+        $("locateStreak").textContent = "0";
+        state.missed.push({ item: item, guess: state.locate.guessName || "(miss)" });
+        $("locateFeedback").className = "feedback bad";
+        $("locateFeedback").textContent = detail || ("It’s " + item.name + ".");
+        sadly();
+      }
+      $("locateWhere").classList.remove("hide");
+      $("locatePrompt").classList.remove("hide");
+      $("locateFlag").textContent = item.flag || "🌍";
+      $("locateName").textContent = item.name;
+      if (state.locate.mode === "name") renderLocateChoices(q, true);
+      const map = ensureLocateMap();
+      if (map) {
+        const extra = {};
+        extra[item.code] = "ok";
+        if (!ok && state.locate.wrong) extra[state.locate.wrong] = "bad";
+        map.setHighlight(item.code, extra);
+        map.setInteractive(true, null);
+        if (state.locate.mode === "tap") {
+          const codes = [item.code];
+          if (state.locate.wrong) codes.push(state.locate.wrong);
+          map.fitCodes(codes, { pad: 1.35, minSpan: 6 });
+        }
+      }
+      $("locateBar").style.width = ((state.i + 1) / state.locate.queue.length) * 100 + "%";
+      $("locateNextWrap").classList.add("on");
+      $("locateNext").focus();
+    }
+    function onLocateChoice(choice) {
+      if (!state.locate || state.questionResolved || state.locate.mode !== "name") return;
+      const q = state.locate.queue[state.i];
+      const tries = q.tries || (LOCATE_ROUNDS[q.round] && LOCATE_ROUNDS[q.round].tries) || 1;
+      if (choice.code === q.item.code) {
+        state.locate.guess = choice.code;
+        state.locate.guessName = choice.name;
+        locateResolve(true);
+        return;
+      }
+      state.tries += 1;
+      state.locate.guess = choice.code;
+      state.locate.guessName = choice.name;
+      state.locate.wrong = choice.code;
+      if (state.tries < tries) {
+        sadly();
+        $("locateFeedback").className = "feedback bad";
+        $("locateFeedback").textContent = "Not " + choice.name + ". Have another go!";
+        $("locateStreak").textContent = "0";
+        state.streak = 0;
+        return;
+      }
+      locateResolve(false, "That’s " + choice.name + ". The glowing country is " + q.item.name + ".");
+    }
+    function onLocateTap(code) {
+      if (!state.locate || state.questionResolved || state.locate.mode !== "tap") return;
+      const q = state.locate.queue[state.i];
+      const tries = q.tries || (LOCATE_ROUNDS[q.round] && LOCATE_ROUNDS[q.round].tries) || 1;
+      if (!code) {
+        $("locateFeedback").className = "feedback hint";
+        $("locateFeedback").textContent = "That’s water. Tap a country.";
+        return;
+      }
+      const named = (window.CAPITALS || []).find((c) => c.code === code);
+      const name = named ? named.name : code;
+      if (code === q.item.code) {
+        state.locate.guess = code;
+        state.locate.guessName = name;
+        locateResolve(true);
+        return;
+      }
+      state.tries += 1;
+      state.locate.guess = code;
+      state.locate.guessName = name;
+      state.locate.wrong = code;
+      const map = ensureLocateMap();
+      if (map) {
+        const extra = {}; extra[code] = "bad";
+        map.setHighlight("", extra);
+      }
+      if (state.tries < tries) {
+        sadly();
+        state.streak = 0;
+        $("locateStreak").textContent = "0";
+        $("locateFeedback").className = "feedback bad";
+        $("locateFeedback").textContent = "That’s " + name + ". Try again!";
+        return;
+      }
+      locateResolve(false, "That’s " + name + ". " + q.item.name + " is the one in orange.");
+    }
+    function startLocateRun(mode) {
+      const queue = buildLocateQueue(mode);
+      if (!queue.length) return;
+      state.rogue = null; state.campaign = false; state.level = null;
+      state.locate = { mode: mode === "tap" ? "tap" : "name", queue: queue, wrong: "", guess: "", guessName: "" };
+      state.i = 0; state.score = 0; state.streak = 0; state.missed = []; state.firstTryOk = 0;
+      showScreen("locatePlay");
+      dealLocate();
+    }
+    function finishLocate() {
+      showScreen("end");
+      $("againBtn").textContent = state.locate.mode === "tap" ? "Find more countries" : "Name more countries";
+      $("endBoard").style.display = "none";
+      $("endSaved").classList.add("hide");
+      $("endSaved").textContent = "";
+      const n = state.locate.queue.length, s = state.score, pct = n ? s / n : 0;
+      $("endScore").textContent = s + "/" + n;
+      $("endTitle").textContent = pct === 1 ? "Map star!" : pct >= 0.8 ? "Sharp eyes!" : pct >= 0.5 ? "Nice mapping!" : "Good start!";
+      $("endMsg").textContent = pct === 1
+        ? "You knew where every country sat."
+        : "The map zooms in for tiny places. Try those missed ones again when you like.";
+      const box = $("missed"); box.innerHTML = "";
+      if (state.missed.length) {
+        const h = document.createElement("p"); h.style.fontWeight = "800"; h.textContent = "Have another look:"; box.appendChild(h);
+        const seen = new Set();
+        state.missed.forEach(({ item, guess }) => {
+          if (seen.has(item.code)) return; seen.add(item.code);
+          const d = document.createElement("details");
+          const sum = document.createElement("summary");
+          sum.textContent = (item.flag || "🌍") + " " + textOrEmpty(item.name);
+          const p = document.createElement("div");
+          p.textContent = guess && guess !== "(miss)" ? "You picked: " + guess : "Missed this one.";
+          const where = textOrEmpty(item.where);
+          if (where) { const line = document.createElement("div"); line.style.marginTop = "6px"; line.textContent = where; p.appendChild(line); }
+          d.append(sum, p); box.append(d);
+        });
+        $("reviewBtn").style.display = "block";
+        $("reviewBtn").textContent = "Try the tricky map ones";
+      } else {
+        $("reviewBtn").style.display = "none";
+        $("reviewBtn").textContent = "Practice the tricky ones";
+      }
+      if (pct >= 0.8) burst();
+    }
+    function nextLocate() {
+      if (!state.locate || !state.questionResolved) return;
+      if (state.i >= state.locate.queue.length - 1) return finishLocate();
+      const cur = state.locate.queue[state.i];
+      const nxt = state.locate.queue[state.i + 1];
+      state.i += 1;
+      if (nxt.round !== cur.round) {
+        const round = LOCATE_ROUNDS[nxt.round];
+        $("locateCard").classList.add("hide");
+        $("locateBreak").classList.remove("hide");
+        $("locateBreakTitle").textContent = "Round " + (nxt.round + 1) + ": " + round.name;
+        $("locateBreakLede").textContent = round.blurb + (nxt.regions && nxt.regions[0] !== "world" ? " This time: " + nxt.regions.join(" and ") + "." : "");
+        $("locateBreakGo").focus();
+        return;
+      }
+      dealLocate();
+    }
+    function startLocateReview() {
+      const seen = new Set();
+      const items = [];
+      state.missed.forEach(({ item }) => { if (!seen.has(item.code)) { seen.add(item.code); items.push(item); } });
+      if (!items.length) return;
+      const mode = state.locate ? state.locate.mode : "name";
+      const spec = { name: "Review", scope: "world", choices: 4, close: true, tries: 2 };
+      const queue = items.map((item) => ({
+        item: item,
+        round: 0,
+        roundName: "Review",
+        tries: 2,
+        scope: "world",
+        choices: locateChoices(item, spec, locatePlayable()),
+        regions: ["world"],
+      }));
+      state.locate = { mode: mode, queue: queue, wrong: "", guess: "", guessName: "", review: true };
+      state.i = 0; state.score = 0; state.streak = 0; state.missed = []; state.firstTryOk = 0;
+      showScreen("locatePlay");
+      dealLocate();
+    }
+    window.CQLocate = {
+      start: startLocateRun,
+      playRound: function (mode, roundIdx) {
+        const queue = buildLocateQueue(mode).filter((q) => q.round === (roundIdx | 0));
+        if (!queue.length) return;
+        state.rogue = null; state.campaign = false; state.level = null;
+        state.locate = { mode: mode === "tap" ? "tap" : "name", queue: queue, wrong: "", guess: "", guessName: "" };
+        state.i = 0; state.score = 0; state.streak = 0; state.missed = []; state.firstTryOk = 0;
+        showScreen("locatePlay");
+        dealLocate();
+      },
+      playCodes: function (mode, codes) {
+        const dict = byCode();
+        const spec = { name: "Check", scope: "world", choices: 4, close: true, tries: 1 };
+        const items = (codes || []).map((c) => dict[c]).filter(Boolean);
+        if (!items.length) return;
+        const queue = items.map((item) => ({
+          item: item, round: 0, roundName: "Check", tries: 1, scope: "world",
+          choices: locateChoices(item, spec, locatePlayable()),
+          regions: ["world"],
+        }));
+        state.rogue = null; state.campaign = false; state.level = null;
+        state.locate = { mode: mode === "tap" ? "tap" : "name", queue: queue, wrong: "", guess: "", guessName: "" };
+        state.i = 0; state.score = 0; state.streak = 0; state.missed = []; state.firstTryOk = 0;
+        showScreen("locatePlay");
+        dealLocate();
+      },
+    };
+
     $("form").addEventListener("submit", onCheck);
     $("hintBtn").addEventListener("click", onHint);
     $("skipBtn").addEventListener("click", onSkip);
@@ -4009,12 +4619,25 @@
     $("practiceBack").addEventListener("click", ()=>{ renderHome(); showScreen("home"); });
     $("playBtn").addEventListener("click", ()=>startPractice());
     $("againBtn").addEventListener("click", ()=>{
-      if (state.rogue) startRogueRun(!!state.rogue.strict, state.rogue.difficulty);
+      if (state.locate) startLocateRun(state.locate.mode);
+      else if (state.rogue) startRogueRun(!!state.rogue.strict, state.rogue.difficulty);
       else startPractice();
     });
     $("homeBtn").addEventListener("click", ()=>{
-      state.rogue=null; state.level=null; state.campaign=false;
+      state.rogue=null; state.locate=null; state.level=null; state.campaign=false;
       $("roundLine").classList.add("hide");
+      $("reviewBtn").textContent = "Practice the tricky ones";
+      renderHome(); showScreen("home");
+    });
+    $("nameMapBtn").addEventListener("click", ()=>openLocate("name"));
+    $("findMapBtn").addEventListener("click", ()=>openLocate("tap"));
+    $("locateBack").addEventListener("click", ()=>{ renderHome(); showScreen("home"); });
+    $("locateStart").addEventListener("click", ()=>startLocateRun(locatePending));
+    $("locateNext").addEventListener("click", nextLocate);
+    $("locateBreakGo").addEventListener("click", ()=>dealLocate());
+    $("locateQuit").addEventListener("click", ()=>{
+      state.locate=null;
+      $("reviewBtn").textContent = "Practice the tricky ones";
       renderHome(); showScreen("home");
     });
     $("rogueBtn").addEventListener("click", ()=>{ renderRogueHome(); showScreen("rogue"); });
@@ -4067,6 +4690,7 @@
     $("listPlayBtn").addEventListener("click", ()=>startPractice());
     $("listSearch").addEventListener("input", renderList);
     $("reviewBtn").addEventListener("click", ()=>{
+      if (state.locate) { startLocateReview(); return; }
       const list=[]; const seen=new Set();
       state.missed.forEach(({item})=>{ if(!seen.has(item.code)){ seen.add(item.code); list.push(item); } });
       if(!list.length) return; practice.count=list.length; startPractice(shuffle(list));
@@ -4098,7 +4722,15 @@
       $("rankLine").textContent="Couldn’t load the game files. Keep index.html, data.js, and levels.js in the same folder.";
       $("continueBtn").disabled=true;
       $("rogueBtn").disabled=true;
-    } else { renderChips(); renderHome(); refreshHud(); }
+      $("nameMapBtn").disabled=true;
+      $("findMapBtn").disabled=true;
+    } else {
+      if(!(window.CQFlatMap && CQFlatMap.ready && CQFlatMap.ready())){
+        $("nameMapBtn").disabled=true;
+        $("findMapBtn").disabled=true;
+      }
+      renderChips(); renderHome(); refreshHud();
+    }
   </script>
 </body>
 </html>
