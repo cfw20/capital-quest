@@ -509,6 +509,7 @@
     let regionCodes = new Set();
     let highlight = "";
     let extra = {};
+    let markKind = "none";
     let interactive = false;
     let onTap = null;
     let dragging = false;
@@ -611,51 +612,100 @@
       return Math.max(feat.span * px.x, feat.span * px.y);
     }
 
+    function degFromPx(px) {
+      const box = el.getBoundingClientRect();
+      return Math.max(view.w, view.h) / Math.max(box.width || 1, 1) * px;
+    }
+
+    function svgCircle(cx, cy, r, attrs) {
+      const n = document.createElementNS(NS, "circle");
+      n.setAttribute("cx", String(cx));
+      n.setAttribute("cy", String(cy));
+      n.setAttribute("r", String(r));
+      Object.keys(attrs || {}).forEach(function (k) {
+        n.setAttribute(k, attrs[k]);
+      });
+      return n;
+    }
+
     function paintMarks() {
       while (marks.firstChild) marks.removeChild(marks.firstChild);
-      const px = pxPerDeg();
-      const r = Math.max(view.w, view.h) / Math.max(el.clientWidth || 1, 1) * 7;
       for (let i = 0; i < coded.length; i++) {
         const feat = coded[i];
         const tiny = feat.span < 1.2;
-        if (!tiny) continue;
-        const important = feat.code === highlight || extra[feat.code];
-        if (!important && view.w > 42) continue;
+        const tagged = extra[feat.code];
+        const isTarget = feat.code === highlight || tagged === "ok" || tagged === "bad";
+        const showTarget = isTarget && tiny;
+        const showHint = markKind === "hints" && tiny && !isTarget && view.w <= 16;
+        if (!showTarget && !showHint) continue;
         const pt = interiorPoint(feat);
         const x = pt.lng + 180;
         const y = 90 - pt.lat;
-        if (x < view.x - 2 || x > view.x + view.w + 2 || y < view.y - 2 || y > view.y + view.h + 2) continue;
-        const ring = document.createElementNS(NS, "circle");
-        ring.setAttribute("cx", String(x));
-        ring.setAttribute("cy", String(y));
-        ring.setAttribute("r", String(r * 1.7));
-        ring.setAttribute("fill", "none");
-        ring.setAttribute("stroke", feat.code === highlight ? pal.ring : pal.pin);
-        ring.setAttribute("stroke-width", String(r * 0.35));
-        ring.setAttribute("class", "cq-mark-ring" + (feat.code === highlight ? " on" : ""));
-        if (!reduceMotion && feat.code === highlight) {
+        if (x < view.x - 3 || x > view.x + view.w + 3 || y < view.y - 3 || y > view.y + view.h + 3) continue;
+        if (showHint) {
+          const r = degFromPx(4.5);
+          const dot = svgCircle(x, y, r, {
+            fill: pal.ink,
+            stroke: "#fffdf8",
+            "stroke-width": String(Math.max(r * 0.28, degFromPx(1))),
+            class: "cq-mark cq-mark-hint",
+            "data-code": feat.code,
+            opacity: "0.7",
+          });
+          marks.appendChild(dot);
+          continue;
+        }
+        const r = degFromPx(12);
+        const halo = svgCircle(x, y, r * 2.2, {
+          fill: tagged === "ok" ? pal.ok : tagged === "bad" ? pal.bad : pal.pin,
+          opacity: "0.22",
+          class: "cq-mark-halo",
+          "data-code": feat.code,
+        });
+        const ring = svgCircle(x, y, r * 1.7, {
+          fill: "none",
+          stroke: tagged === "ok" ? pal.ok : tagged === "bad" ? pal.bad : pal.ring,
+          "stroke-width": String(degFromPx(3)),
+          class: "cq-mark-ring on",
+        });
+        ring.style.vectorEffect = "non-scaling-stroke";
+        if (!reduceMotion && !tagged) {
           const a1 = document.createElementNS(NS, "animate");
           a1.setAttribute("attributeName", "r");
-          a1.setAttribute("values", (r * 1.2) + ";" + (r * 2.4) + ";" + (r * 1.2));
+          a1.setAttribute("values", (r * 1.35) + ";" + (r * 2.35) + ";" + (r * 1.35));
           a1.setAttribute("dur", "1.6s");
           a1.setAttribute("repeatCount", "indefinite");
           const a2 = document.createElementNS(NS, "animate");
           a2.setAttribute("attributeName", "opacity");
-          a2.setAttribute("values", "1;0.15;1");
+          a2.setAttribute("values", "1;0.2;1");
           a2.setAttribute("dur", "1.6s");
           a2.setAttribute("repeatCount", "indefinite");
           ring.append(a1, a2);
         }
-        const dot = document.createElementNS(NS, "circle");
-        dot.setAttribute("cx", String(x));
-        dot.setAttribute("cy", String(y));
-        dot.setAttribute("r", String(r));
-        dot.setAttribute("fill", extra[feat.code] === "ok" ? pal.ok : extra[feat.code] === "bad" ? pal.bad : feat.code === highlight ? pal.pin : pal.region);
-        dot.setAttribute("stroke", "#fffdf8");
-        dot.setAttribute("stroke-width", String(r * 0.35));
-        dot.setAttribute("class", "cq-mark");
-        dot.setAttribute("data-code", feat.code);
-        marks.append(ring, dot);
+        const dot = svgCircle(x, y, r, {
+          fill: tagged === "ok" ? pal.ok : tagged === "bad" ? pal.bad : pal.pin,
+          stroke: "#fffdf8",
+          "stroke-width": String(degFromPx(2.2)),
+          class: "cq-mark cq-mark-target",
+          "data-code": feat.code,
+        });
+        marks.append(halo, ring, dot);
+        if (markKind === "target" && !tagged) {
+          const label = document.createElementNS(NS, "text");
+          label.setAttribute("x", String(x));
+          label.setAttribute("y", String(y + r * 2.55));
+          label.setAttribute("text-anchor", "middle");
+          label.setAttribute("fill", pal.ink);
+          label.setAttribute("stroke", "#fffdf8");
+          label.setAttribute("stroke-width", String(degFromPx(3)));
+          label.setAttribute("paint-order", "stroke");
+          label.setAttribute("font-size", String(degFromPx(14)));
+          label.setAttribute("font-family", "Nunito, sans-serif");
+          label.setAttribute("font-weight", "800");
+          label.setAttribute("class", "cq-mark-label");
+          label.textContent = "this one";
+          marks.appendChild(label);
+        }
       }
     }
 
@@ -664,6 +714,7 @@
       const pip = hitLngLat(ll.lng, ll.lat);
       const zoomed = view.w <= 42;
       const px = pxPerDeg();
+      const tapPx = view.w <= 14 ? 28 : TAP_PX;
       if (pip) {
         const pipFeat = byCode.get(pip);
         if (!zoomed || !pipFeat) return pip;
@@ -676,7 +727,7 @@
           const dx = (wrapDelta(feat.centroidLng, ll.lng) - ll.lng) * px.x;
           const dy = (feat.centroidLat - ll.lat) * px.y;
           const dist = Math.hypot(dx, dy);
-          if (dist <= TAP_PX && (!tinyHit || dist < tinyHit.dist)) tinyHit = { code: feat.code, dist: dist };
+          if (dist <= tapPx && (!tinyHit || dist < tinyHit.dist)) tinyHit = { code: feat.code, dist: dist };
         }
         return tinyHit ? tinyHit.code : pip;
       }
@@ -684,10 +735,10 @@
       let best = null;
       for (let i = 0; i < coded.length; i++) {
         const feat = coded[i];
-        if (feat.span >= 1.2 && screenSpan(feat) >= TAP_PX * 2) continue;
+        if (feat.span >= 1.2 && screenSpan(feat) >= tapPx * 2) continue;
         const dDeg = minDistDeg(feat, ll.lng, ll.lat);
         const dPx = dDeg * Math.max(px.x, px.y);
-        if (dPx > TAP_PX) continue;
+        if (dPx > tapPx) continue;
         if (!best || dPx < best.dPx || (Math.abs(dPx - best.dPx) < 0.5 && feat.area < best.area)) {
           best = { code: feat.code, dPx: dPx, area: feat.area };
         }
@@ -846,6 +897,16 @@
       applyView();
     }
 
+    function fitAround(code, spanDeg) {
+      const feat = byCode.get(code);
+      if (!feat) { world(); return; }
+      const pt = interiorPoint(feat);
+      const x = pt.lng + 180;
+      const y = 90 - pt.lat;
+      const span = Math.max(MIN_SPAN, Number(spanDeg) || 6);
+      fitBox(x - span / 2, x + span / 2, y - span / 2, y + span / 2, 1);
+    }
+
     tools.addEventListener("click", function (e) {
       const btn = e.target.closest("[data-act]");
       if (!btn) return;
@@ -888,6 +949,10 @@
         paintLands();
         paintMarks();
       },
+      setMarkKind: function (kind) {
+        markKind = kind === "target" || kind === "hints" ? kind : "none";
+        paintMarks();
+      },
       setInteractive: function (on, tap) {
         interactive = !!on;
         onTap = tap || null;
@@ -897,6 +962,7 @@
         svg.setAttribute("aria-label", text || "World map");
       },
       fitCodes: fitCodes,
+      fitAround: fitAround,
       world: world,
       viewBox: function () { return { x: view.x, y: view.y, w: view.w, h: view.h }; },
       pickAt: pickAt,

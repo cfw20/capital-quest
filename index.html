@@ -4250,6 +4250,52 @@
       });
       return codes;
     }
+    function escapeLocateRe(s) {
+      return String(s || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    }
+    function locateCountryNote(item) {
+      if (!item) return "";
+      const raw = textOrEmpty(item.where);
+      const name = textOrEmpty(item.name);
+      const capital = textOrEmpty(item.capital);
+      const meta = window.CQFlatMap && CQFlatMap.meta ? CQFlatMap.meta(item.code) : null;
+      const tiny = !!(meta && meta.tiny);
+      const same = !!(capital && name && capital.replace(/\s+/g, " ").toLowerCase() === name.replace(/\s+/g, " ").toLowerCase());
+      const cities = [];
+      function addCity(label) {
+        const t = String(label || "").trim();
+        if (!t) return;
+        if (name && t.toLowerCase() === name.toLowerCase()) return;
+        if (cities.some((c) => c.toLowerCase() === t.toLowerCase())) return;
+        cities.push(t);
+      }
+      addCity(capital);
+      (item.accept || []).forEach(addCity);
+      function mentionsCity(s) {
+        return cities.some((c) => {
+          const words = c.replace(/[.,]/g, " ").split(/\s+/).filter((w) => w.length > 2 && !/^(the|la|el|de|city|and)$/i.test(w));
+          return words.some((w) => new RegExp("\\b" + escapeLocateRe(w) + "\\b", "i").test(s));
+        });
+      }
+      function keepSentence(s) {
+        const t = String(s || "").trim();
+        if (!t) return false;
+        if (name && t.indexOf(name) === 0 && /\bis in\b/i.test(t)) return true;
+        if (/\blandlocked\b|\bisland country\b|\bisland group\b|\bno land borders\b|\boverseas territory\b|\bexternal territory\b|\bcrown dependency\b|\bself-governing\b|\bunited states territory\b|\bno coastline of its own\b/i.test(t)) return true;
+        if (/^(It borders|Its neighbours include)\b/.test(t)) return true;
+        if (mentionsCity(t)) return false;
+        if (/\bthe name\b.+\bmeans\b/i.test(t)) return false;
+        if (/\bof the country\b|\bof this (small |tiny )?country\b/i.test(t)) return false;
+        if (name && new RegExp("\\bin the .+ of " + escapeLocateRe(name) + "\\b", "i").test(t)) return false;
+        if (/^It (sits|lies|is on|is in)\b/i.test(t)) return tiny || same;
+        return false;
+      }
+      const kept = raw.split(/(?<=[.!?])\s+/).filter(keepSentence);
+      if (kept.length) return kept.join(" ");
+      if (item.subregion) return name + " is in " + item.subregion + ".";
+      if (item.region) return name + " is in " + item.region + ".";
+      return "";
+    }
     function showLocateView(q) {
       const map = ensureLocateMap();
       if (!map) return;
@@ -4261,27 +4307,37 @@
       map.setRegion(regionCodes);
       const meta = CQFlatMap.meta(item.code) || { tiny: false, small: false, span: 12 };
       if (state.locate.mode === "name") {
-        const opts = { pad: meta.tiny ? 1.45 : 1.35 };
-        if (meta.tiny) opts.minSpan = Math.max(8.5, meta.span * 14);
-        else if (meta.span < 18) opts.minSpan = Math.max(8, meta.span * 1.7);
-        map.fitCodes([item.code], opts);
+        if (meta.tiny) map.fitAround(item.code, 4.8);
+        else {
+          const opts = { pad: 1.35 };
+          if (meta.span < 18) opts.minSpan = Math.max(8, meta.span * 1.7);
+          map.fitCodes([item.code], opts);
+        }
+        map.setMarkKind("target");
         map.setHighlight(item.code, {});
         map.setInteractive(false, null);
         map.setLabel((item.name || "This country") + " is glowing on the map");
       } else {
         map.setHighlight("", {});
-        if (meta.tiny || meta.small || meta.span < 5) {
-          map.fitCodes(neighborhoodCodes(item), { pad: 1.2, minSpan: meta.tiny ? 6 : 9, maxSpan: meta.tiny ? 16 : 32 });
+        if (meta.tiny) {
+          map.fitAround(item.code, 4.8);
+          map.setMarkKind("none");
+        } else if (meta.small || meta.span < 5) {
+          map.fitAround(item.code, Math.max(10, Math.min(18, meta.span * 2.8)));
+          map.setMarkKind("none");
         } else if (scope !== "world") {
           map.fitCodes(neighborhoodCodes(item), {
             pad: 1.18,
             minSpan: Math.max(18, Math.min(48, meta.span * 1.2)),
             maxSpan: Math.min(72, Math.max(32, meta.span * 1.55)),
           });
+          map.setMarkKind("none");
         } else if (meta.span < 22) {
           map.fitCodes(neighborhoodCodes(item), { pad: 1.18, minSpan: 12, maxSpan: 40 });
+          map.setMarkKind("none");
         } else {
           map.world();
+          map.setMarkKind("none");
         }
         map.setInteractive(true, onLocateTap);
         map.setLabel("Tap " + (item.name || "the country") + " on the map");
@@ -4342,7 +4398,7 @@
       $("locateCard").classList.add("deal");
       $("locateBreak").classList.add("hide");
       $("locateWhere").classList.add("hide");
-      $("locateWhere").textContent = textOrEmpty(item.where);
+      $("locateWhere").textContent = locateCountryNote(item);
       $("locateNext").textContent = state.i === state.locate.queue.length - 1 ? "See results" : "Next";
       locateStatus();
       if (state.locate.mode === "name") {
@@ -4413,12 +4469,18 @@
         const extra = {};
         extra[item.code] = "ok";
         if (!ok && state.locate.wrong) extra[state.locate.wrong] = "bad";
+        map.setMarkKind("target");
         map.setHighlight(item.code, extra);
         map.setInteractive(true, null);
         if (state.locate.mode === "tap") {
-          const codes = [item.code];
-          if (state.locate.wrong) codes.push(state.locate.wrong);
-          map.fitCodes(codes, { pad: 1.35, minSpan: 6 });
+          const meta = CQFlatMap.meta(item.code) || {};
+          if (meta.tiny) map.fitAround(item.code, 4.8);
+          else if (meta.small) map.fitAround(item.code, 12);
+          else {
+            const codes = [item.code];
+            if (state.locate.wrong) codes.push(state.locate.wrong);
+            map.fitCodes(codes, { pad: 1.35, minSpan: 6 });
+          }
         }
       }
       $("locateBar").style.width = ((state.i + 1) / state.locate.queue.length) * 100 + "%";
@@ -4517,7 +4579,7 @@
           sum.textContent = (item.flag || "🌍") + " " + textOrEmpty(item.name);
           const p = document.createElement("div");
           p.textContent = guess && guess !== "(miss)" ? "You picked: " + guess : "Missed this one.";
-          const where = textOrEmpty(item.where);
+          const where = locateCountryNote(item);
           if (where) { const line = document.createElement("div"); line.style.marginTop = "6px"; line.textContent = where; p.appendChild(line); }
           d.append(sum, p); box.append(d);
         });
@@ -4568,6 +4630,7 @@
       dealLocate();
     }
     window.CQLocate = {
+      note: locateCountryNote,
       start: startLocateRun,
       playRound: function (mode, roundIdx) {
         const queue = buildLocateQueue(mode).filter((q) => q.round === (roundIdx | 0));
